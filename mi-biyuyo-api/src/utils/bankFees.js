@@ -8,6 +8,9 @@ const { convertToAll } = require("./currencyConverter");
  */
 // Bancos: pago_movil y transferencia. Las demás entidades (efectivo, billeteras…): movimiento. otro sirve a todas.
 const METHODS = ["pago_movil", "transferencia", "movimiento", "otro"];
+// Fuera de Venezuela (modo de una moneda) solo hay un método: «por movimiento»
+const METHODS_SINGLE = ["movimiento"];
+const methodsFor = (mode) => (mode === "single" ? METHODS_SINGLE : METHODS);
 const ENTITY_CCY = { usd: "USD", ves: "VES", usdt: "BINANCE" };
 
 const fail = (status, message) => {
@@ -17,10 +20,12 @@ const fail = (status, message) => {
 };
 
 /** Reglas de la entidad validadas y limpias (null si no hay ninguna). */
-function cleanRules(raw) {
+function cleanRules(raw, mode) {
   if (!raw || typeof raw !== "object") return null;
+  if (mode === "single" && Object.keys(raw).some((m) => !METHODS_SINGLE.includes(m) && raw[m]))
+    throw fail(422, "En tu país la comisión es solo «por movimiento»");
   const out = {};
-  for (const m of METHODS) {
+  for (const m of methodsFor(mode)) {
     const r = raw[m];
     if (!r || typeof r !== "object") continue;
     const pct = parseFloat(r.pct);
@@ -43,11 +48,11 @@ function cleanRules(raw) {
 }
 
 /** Comisión enviada ({ method, amount }) validada; null si no hay o es 0. */
-function cleanFee(raw) {
+function cleanFee(raw, mode) {
   if (!raw || typeof raw !== "object") return null;
   const amount = parseFloat(raw.amount);
   if (!(amount > 0)) return null;
-  if (!METHODS.includes(raw.method)) throw fail(422, "Método de comisión inválido");
+  if (!methodsFor(mode).includes(raw.method)) throw fail(422, "Método de comisión inválido");
   if (amount > 1e9) throw fail(422, "Monto de comisión inválido");
   return { method: raw.method, amount: Math.round(amount * 100) / 100 };
 }

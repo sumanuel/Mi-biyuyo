@@ -61,8 +61,9 @@ exports.create = async (req, res, next) => {
         return res.status(404).json({ error: "Entidad no encontrada" });
     }
 
+    const ctx = await getUserCtx(req.user.id);
     // Comisión bancaria (solo pagos de por pagar): sale de la entidad del pago. Premium.
-    const fee = cleanFee(req.body.fee);
+    const fee = cleanFee(req.body.fee, ctx.mode);
     let feeEntity = null;
     if (fee) {
       if (txRows[0].category_type !== "debt")
@@ -76,7 +77,6 @@ exports.create = async (req, res, next) => {
       feeEntity = en[0];
     }
 
-    const ctx = await getUserCtx(req.user.id);
     const rates = ctx.rates;
     const converted = convertFor(amount, currency, ctx);
     const col = { USD: "amount_usd", VES: "amount_ves", BINANCE: "amount_binance" }[

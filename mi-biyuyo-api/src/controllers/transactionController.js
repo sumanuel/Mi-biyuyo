@@ -219,7 +219,7 @@ exports.create = async (req, res, next) => {
     const inst = cleanInstallments(installments, installment_days, isDebtCat);
 
     // Comisión bancaria (gastos y préstamos por cobrar con dinero que sale): sale de la misma entidad. Premium.
-    const fee = cleanFee(req.body.fee);
+    const fee = cleanFee(req.body.fee, ctx.mode);
     let feeEntity = null;
     if (fee) {
       if (!(isExpenseCat || (isLoanCat && cash !== false)))
@@ -481,13 +481,13 @@ exports.update = async (req, res, next) => {
       cur.category_type === "expense" ||
       (cur.category_type === "loan_given" && (has("cash") ? b.cash !== false : cur.cash !== false));
     if (cur.category_type === "loan_given" && !feeOk) {
-      if (has("fee") && cleanFee(b.fee))
+      if (has("fee") && cleanFee(b.fee, ctx.mode))
         throw feeFail(422, "La comisión solo aplica cuando el dinero sale de una entidad");
       await client.query(`DELETE FROM bank_fees WHERE transaction_id = $1`, [id]);
     }
     if (feeOk) {
       if (has("fee")) {
-        const fee = cleanFee(b.fee);
+        const fee = cleanFee(b.fee, ctx.mode);
         await client.query(`DELETE FROM bank_fees WHERE transaction_id = $1`, [id]);
         if (fee) {
           if (!entityId) throw feeFail(422, "Elige la entidad para registrar la comisión");

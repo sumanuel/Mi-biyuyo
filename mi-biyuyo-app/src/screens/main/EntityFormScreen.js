@@ -42,9 +42,14 @@ const FEE_METHODS = [
   ["movimiento", "Por movimiento"],
   ["otro", "Otro"],
 ];
-const feeMethodsOf = (kind) =>
+// Fuera de Venezuela (una sola moneda) solo hay un método: «por movimiento»
+const feeMethodsOf = (kind, single) =>
   FEE_METHODS.filter(([k]) =>
-    kind === "banco" ? k !== "movimiento" : k !== "pago_movil" && k !== "transferencia",
+    single
+      ? k === "movimiento"
+      : kind === "banco"
+        ? k !== "movimiento"
+        : k !== "pago_movil" && k !== "transferencia",
   );
 const BCV_FEES = {
   pago_movil: { pct: "0,3", min: "14", max: "" },
@@ -136,7 +141,7 @@ export default function EntityFormScreen({ navigation, route }) {
     // Reglas de comisión (solo bancos y Premium); sin ninguna se mandan vacías para quitarlas
     if (canFees) {
       const rules = {};
-      feeMethodsOf(kind).forEach(([k]) => {
+      feeMethodsOf(kind, fx.single).forEach(([k]) => {
         const f = fees[k];
         if (feeNum(f.pct) > 0 || feeNum(f.min) > 0)
           rules[k] = { pct: feeNum(f.pct), min: feeNum(f.min), max: feeNum(f.max) || null };
@@ -412,17 +417,19 @@ export default function EntityFormScreen({ navigation, route }) {
           <Txt
             style={{ fontSize: 13, lineHeight: 18, color: colors.textSecondary }}
           >
-            {kind === "banco"
-              ? "Si tu banco cobra comisión por pago móvil, por transferencia u otra operación, escríbela aquí"
-              : "Si esta entidad cobra una comisión por cada movimiento (u otra), escríbela aquí"}{" "}
-            en la moneda de la entidad. Al
-            registrar un gasto o un pago de por pagar desde ella, la app calcula
-            la comisión: el porcentaje del monto, pero nunca menos que el mínimo
-            ni más que el máximo.
+            {fx.single
+              ? "Si esta entidad cobra una comisión por cada movimiento, escríbela aquí"
+              : kind === "banco"
+                ? "Si tu banco cobra comisión por pago móvil, por transferencia u otra operación, escríbela aquí"
+                : "Si esta entidad cobra una comisión por cada movimiento (u otra), escríbela aquí"}{" "}
+            en la moneda de la entidad. Al registrar un gasto, un pago de por
+            pagar o un préstamo por cobrar desde ella, la app calcula la
+            comisión: el porcentaje del monto, pero nunca menos que el mínimo ni
+            más que el máximo.
           </Txt>
           {canFees ? (
             <>
-              {feeMethodsOf(kind).map(([k, label]) => (
+              {feeMethodsOf(kind, fx.single).map(([k, label]) => (
                 <View key={k} style={{ gap: 6 }}>
                   <Txt style={{ fontSize: 13, fontWeight: "700" }}>{label}</Txt>
                   <View style={{ flexDirection: "row", gap: 8 }}>
@@ -444,7 +451,7 @@ export default function EntityFormScreen({ navigation, route }) {
                   </View>
                 </View>
               ))}
-              {ccy === "ves" && kind === "banco" ? (
+              {!fx.single && ccy === "ves" && kind === "banco" ? (
                 <Button
                   label="Usar los topes del BCV"
                   outline
@@ -455,9 +462,9 @@ export default function EntityFormScreen({ navigation, route }) {
               <Txt
                 style={{ fontSize: 12, lineHeight: 17, color: colors.textSecondary }}
               >
-                Déjalos en blanco si no cobra comisión. Para bancos en bolívares,
-                los topes del BCV (0,30 % con mínimo de Bs 14) son lo máximo que
-                puede cobrar el banco: el tuyo puede cobrar menos.
+                {fx.single
+                  ? "Déjalos en blanco si no cobra comisión."
+                  : "Déjalos en blanco si no cobra comisión. Para bancos en bolívares, los topes del BCV (0,30 % con mínimo de Bs 14) son lo máximo que puede cobrar el banco: el tuyo puede cobrar menos."}
               </Txt>
             </>
           ) : (

@@ -41,7 +41,7 @@ function clean(body, mode) {
     paymentType,
     paymentData,
     alertUsd: alert > 0 ? alert : null,
-    feeRules: cleanRules(body.fee_rules),
+    feeRules: cleanRules(body.fee_rules, mode),
     include: body.include_in_balance !== false,
     // Saldo inicial en la moneda de la entidad (USD, VES o USDT)
     initialAmount: Math.max(
