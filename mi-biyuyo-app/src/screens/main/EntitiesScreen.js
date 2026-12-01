@@ -15,6 +15,7 @@ import {
 } from "../../components/ui";
 import { KIND_ICON, payMethods, balanceNote } from "../../utils/ledger";
 import { paymentSummary } from "../../config/paymentMethods";
+import { usePlan } from "../../hooks/usePlan";
 import { ENT_CCY_LABEL, maskMoney } from "../../utils/money";
 
 export function ptSummary(e) {
@@ -39,6 +40,7 @@ export default function EntitiesScreen({ navigation }) {
   const { colors } = useTheme();
   const { model, dv, hideBalance, toggleHideBalance, actions, showToast } =
     useData();
+  const { gate, canAddEntity } = usePlan();
   const shareOf = (b) =>
     b < -0.005
       ? "Saldo negativo"
@@ -217,7 +219,8 @@ export default function EntitiesScreen({ navigation }) {
             style={{ fontSize: 12, color: colors.textSecondary }}
           >
             {(model.fx.single ? "" : ENT_CCY_LABEL[e.ccy] + " · ") +
-              ptSummary(e)}
+              ptSummary(e) +
+              (e.locked ? " · Solo lectura" : "")}
           </Txt>
         </View>
         <View style={{ alignItems: "flex-end", gap: 3, maxWidth: "40%" }}>
@@ -357,13 +360,28 @@ export default function EntitiesScreen({ navigation }) {
           Mantén presionada una entidad y arrástrala para ordenarlas a tu gusto.
         </Txt>
       ) : null}
+      {model.archivedEnts.length > 0 ? (
+        <TouchableOpacity
+          onPress={() => navigation.navigate("ArchivedEntities")}
+          style={{ minHeight: 44, justifyContent: "center" }}
+          accessibilityRole="button"
+        >
+          <Txt style={{ fontSize: 14, fontWeight: "700", color: colors.textSecondary }}>
+            Entidades archivadas ({model.archivedEnts.length})
+          </Txt>
+        </TouchableOpacity>
+      ) : null}
 
       <View style={{ flexDirection: "row", gap: 10 }}>
         <Button
           label="Nueva entidad"
           height={50}
           style={{ flex: 1, borderRadius: 14 }}
-          onPress={() => navigation.navigate("EntityForm")}
+          onPress={() =>
+            canAddEntity
+              ? navigation.navigate("EntityForm")
+              : gate("multi_entity")
+          }
         />
         <Button
           label="Transferir"
@@ -371,7 +389,7 @@ export default function EntitiesScreen({ navigation }) {
           height={50}
           style={{ flex: 1, borderRadius: 14 }}
           disabled={model.ents.length < 2}
-          onPress={() => navigation.navigate("Transfer")}
+          onPress={() => gate("transfers") && navigation.navigate("Transfer")}
         />
       </View>
     </Screen>

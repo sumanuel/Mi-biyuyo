@@ -220,7 +220,12 @@ export default function TransferScreen({ navigation, route }) {
         <OnlyMulti>
           <View style={{ height: 1, backgroundColor: colors.divider }} />
         </OnlyMulti>
-        <ConvRows title="EQUIVALENCIAS" rows={rows} tint={tint} />
+        <ConvRows
+          title="EQUIVALENCIAS"
+          rows={rows}
+          tint={tint}
+          collapsible
+        />
       </Card>
 
       <View style={{ gap: 8 }}>

@@ -30,8 +30,14 @@ import {
   feed,
   pillOf,
 } from "../../utils/ledger";
-import { addDays, grp, maskMoney, nTxt, todayStr } from "../../utils/money";
+import { grp, maskMoney, nTxt } from "../../utils/money";
+import PeriodBar from "../../components/PeriodBar";
+import { usePeriod } from "../../contexts/PeriodContext";
 import { useRateNotifications } from "../../contexts/RateNotificationsContext";
+import ReceiptSnapButton from "../../components/ReceiptSnapButton";
+import { usePendingReceipts } from "../../utils/pendingReceipts";
+import PlanBanner from "../../components/PlanBanner";
+import PlanCrown from "../../components/PlanCrown";
 import { useGuide } from "../../contexts/GuideContext";
 
 const MAX_ENTITIES = 2;
@@ -40,6 +46,7 @@ const MAX_MOVEMENTS = 20;
 export default function HomeScreen({ navigation }) {
   const { user } = useAuth();
   const { colors } = useTheme();
+  const pendingCount = usePendingReceipts().list.length;
   const {
     model,
     dv,
@@ -55,17 +62,19 @@ export default function HomeScreen({ navigation }) {
   const shown = (text) => (hideBalance ? maskMoney(text) : text);
   const { fx } = model;
 
-  // Abre el historial en el tipo tocado y en los mismos 30 días del resumen
-  const last30 = (filter) =>
-    go(navigation, "History", {
-      filter,
-      from: addDays(todayStr(), -29),
-      to: todayStr(),
-      ts: Date.now(),
-    });
-  const m30 = model.moves.filter((m) => m.d < 30);
-  const incomes = m30.filter((m) => m.type === "ingreso");
-  const expenses = m30.filter((m) => m.type === "gasto");
+  // Período global de la app (botón «Filtros»): el resumen y los últimos movimientos lo respetan
+  const { period } = usePeriod();
+  const range = { from: period.from, to: period.to };
+  // Abre el historial en el tipo tocado; el período es el mismo
+  const openHistory = (filter) =>
+    go(navigation, "History", { filter, ts: Date.now() });
+  const m30 = model.moves.filter(
+    (m) => m.date >= range.from && m.date <= range.to,
+  );
+  // Incluye los abonos de deudas a crédito (cuentan como gasto/ingreso al pagarse)
+  const f30 = m30.concat(model.payFlowsIn(range.from, range.to));
+  const incomes = f30.filter((m) => m.type === "ingreso");
+  const expenses = f30.filter((m) => m.type === "gasto");
   const cobr = model.moves.filter(
     (m) => m.type === "cobrar" && model.pendOf(m) > 0.005,
   );
@@ -79,8 +88,10 @@ export default function HomeScreen({ navigation }) {
   const pc = pillOf(cobr.length, overdue(cobr));
   const pp = pillOf(pag.length, overdue(pag));
   const alerts = alertsOf(model, dv, threshold);
-  const sorted = model.moves.slice().sort(byRecent);
-  const recent = feed(model, sorted, true, dv, undefined, saldoMode).slice(
+  const sorted = model.moves
+    .filter((m) => m.date >= range.from && m.date <= range.to)
+    .sort(byRecent);
+  const recent = feed(model, sorted, true, dv, range, saldoMode).slice(
     0,
     MAX_MOVEMENTS,
   );
@@ -205,7 +216,12 @@ export default function HomeScreen({ navigation }) {
           >
             Panel de control
           </Txt>
-          <H1 style={{ fontSize: 24 }}>{user?.name || "Mi Biyuyo"}</H1>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <H1 style={{ fontSize: 24, flexShrink: 1 }}>
+              {user?.name || "Mi Biyuyo"}
+            </H1>
+            <PlanCrown />
+          </View>
         </View>
         <View style={{ flexDirection: "row", gap: 10 }}>
           <TouchableOpacity
@@ -457,6 +473,8 @@ export default function HomeScreen({ navigation }) {
         </View>
       ) : null}
 
+      <PlanBanner />
+
       <OnlyMulti>
         <View style={{ gap: 10 }}>
           {rateCard("Tasa BCV", "VES " + grp(fx.rate, ".", ","))}
@@ -474,33 +492,29 @@ export default function HomeScreen({ navigation }) {
           action="Ver estadísticas"
           onAction={() => go(navigation, "Stats")}
         />
-        <Txt
-          style={{ fontSize: 12, color: colors.textSecondary, marginTop: -8 }}
-        >
-          Ingresos y gastos de los últimos 30 días
-        </Txt>
+        <PeriodBar />
         <View style={{ flexDirection: "row", gap: 10 }}>
           {stat(
             "Ingresos",
-            fx.money(disp, model.sumIn(m30, "ingreso", disp)),
+            fx.money(disp, model.sumIn(f30, "ingreso", disp)),
             <Pill
               label={nTxt(incomes.length, "ingreso")}
               bg={colors.ok.bg}
               fg={colors.ok.fg}
             />,
             null,
-            () => last30("ingreso"),
+            () => openHistory("ingreso"),
           )}
           {stat(
             "Gastos",
-            fx.money(disp, model.sumIn(m30, "gasto", disp)),
+            fx.money(disp, model.sumIn(f30, "gasto", disp)),
             <Pill
               label={nTxt(expenses.length, "gasto")}
               bg={colors.gasto.soft}
               fg={colors.gasto.fg}
             />,
             null,
-            () => last30("gasto"),
+            () => openHistory("gasto"),
           )}
         </View>
         <View style={{ flexDirection: "row", gap: 10 }}>
@@ -582,42 +596,67 @@ export default function HomeScreen({ navigation }) {
 
       <View style={{ gap: 10 }}>
         <H2>Accesos clave</H2>
-        <TouchableOpacity
-          activeOpacity={0.9}
-          onPress={() =>
-            go(navigation, "Pick", { type: "gasto", ts: Date.now() })
-          }
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 14,
-            padding: 16,
-            backgroundColor: colors.gasto.strong, // el verde es el color de los ingresos
-            borderRadius: 16,
-          }}
-        >
-          <View
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() =>
+              go(navigation, "Pick", { type: "gasto", ts: Date.now() })
+            }
             style={{
-              width: 44,
-              height: 44,
-              borderRadius: 12,
-              backgroundColor: "rgba(255,255,255,0.16)",
+              flex: 1,
+              minHeight: 60,
+              flexDirection: "row",
               alignItems: "center",
               justifyContent: "center",
+              gap: 8,
+              paddingHorizontal: 10,
+              paddingVertical: 12,
+              backgroundColor: colors.gasto.strong, // el verde es el color de los ingresos
+              borderRadius: 16,
             }}
           >
             <Icon name="plus" size={22} color="#ffffff" stroke={2} />
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Txt style={{ fontSize: 16, fontWeight: "700", color: "#ffffff" }}>
+            <Txt
+              style={{
+                fontSize: 13,
+                fontWeight: "700",
+                color: "#ffffff",
+                textAlign: "center",
+              }}
+            >
               Ingresar gasto
             </Txt>
-            <Txt style={{ fontSize: 13, color: "rgba(255,255,255,0.9)" }}>
-              Elige la categoría y registra el monto
+          </TouchableOpacity>
+          <ReceiptSnapButton
+            onOpenList={() => navigation.navigate("PendingReceipts")}
+          />
+        </View>
+        {pendingCount ? (
+          <TouchableOpacity
+            onPress={() => navigation.navigate("PendingReceipts")}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              minHeight: 44,
+              paddingHorizontal: 14,
+              borderRadius: 12,
+              backgroundColor: colors.surfaceAlt,
+            }}
+          >
+            <Txt style={{ fontSize: 13, fontWeight: "700" }}>
+              {pendingCount === 1
+                ? "Tienes 1 recibo pendiente por registrar"
+                : `Tienes ${pendingCount} recibos pendientes por registrar`}
             </Txt>
-          </View>
-          <Icon name="chevronRight" size={18} color="#ffffff" stroke={2} />
-        </TouchableOpacity>
+            <Icon
+              name="chevronRight"
+              size={16}
+              color={colors.textSecondary}
+              stroke={2}
+            />
+          </TouchableOpacity>
+        ) : null}
         <View style={{ flexDirection: "row", gap: 10 }}>
           {[
             ["ingreso", "arrowUp", "Ingresar ingreso", colors.ingreso.strong],
@@ -664,7 +703,9 @@ export default function HomeScreen({ navigation }) {
             <Txt
               style={{ padding: 16, fontSize: 13, color: colors.textSecondary }}
             >
-              Todavía no hay movimientos.
+              {model.moves.length
+                ? `Sin movimientos en el período (${period.label.toLowerCase()}).`
+                : "Todavía no hay movimientos."}
             </Txt>
           ) : (
             recent.map((r, i) => (

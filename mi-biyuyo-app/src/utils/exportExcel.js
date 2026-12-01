@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import * as XLSX from "xlsx";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { KIND_LABEL, META, isDebtType } from "./ledger";
+import { KIND_LABEL, META, FEE_METHOD, isDebtType } from "./ledger";
 import { CCY_LABEL, ENT_CCY_LABEL, getActiveProfile, todayStr } from "./money";
 
 const XLSX_MIME =
@@ -47,7 +47,7 @@ const inRange = (date, from, to) => !!date && date >= from && date <= to;
 
 /**
  * Libro de Excel con lo registrado entre `from` y `to` (YYYY-MM-DD, ambos incluidos):
- * Resumen, Movimientos, Abonos, Transferencias, Ítems y Entidades (saldos de hoy).
+ * Resumen, Movimientos, Abonos, Transferencias, Comisiones, Ajustes, Ítems y Entidades (saldos de hoy).
  * Los montos van como números (se pueden sumar y filtrar en Excel).
  *  - Venezuela (varias monedas): montos en USD, VES y USDT, los guardados el día de cada movimiento.
  *  - Países de una sola moneda: una sola columna de monto, en la moneda del país y con sus decimales.
@@ -95,6 +95,9 @@ export function buildWorkbook(model, { from, to }) {
       debt ? num(model.pendOf(m), FM) : null,
       debt && m.dueDate ? dateCell(m.dueDate) : null,
       debt && m.inst ? m.inst : null,
+      debt && m.down
+        ? num(m.down, m.ccy === "bin" ? FMT_USDT : single ? FM : FMT_MONEY)
+        : null,
       m.items.length || null,
       text(m.notes),
     ];
@@ -113,6 +116,7 @@ export function buildWorkbook(model, { from, to }) {
       single ? "Pendiente" : "Pendiente USD (tasa de hoy)",
       "Vencimiento",
       "Cuotas",
+      single ? "Inicial" : "Inicial (moneda de la deuda)",
       "Ítems",
       "Notas",
     ],
@@ -130,6 +134,7 @@ export function buildWorkbook(model, { from, to }) {
       single ? 14 : 22,
       13,
       8,
+      16,
       8,
       24,
     ],
@@ -145,6 +150,13 @@ export function buildWorkbook(model, { from, to }) {
         [
           dateCell(p.date),
           m.type === "cobrar" ? "Cobro" : "Pago",
+          m.cat.name,
+          // Igual que en Estadísticas: solo cuenta en las deudas a crédito; un préstamo con dinero no
+          m.cash === false
+            ? m.type === "pagar"
+              ? "Gasto"
+              : "Ingreso"
+            : "No cuenta (préstamo)",
           m.person || m.cat.name,
           m.hasDesc ? m.title : m.cat.name,
           p.ent ? model.entName(p.ent) : "",
@@ -163,6 +175,8 @@ export function buildWorkbook(model, { from, to }) {
     [
       "Fecha",
       "Tipo",
+      "Categoría",
+      "Cuenta como",
       "Persona",
       "Deuda",
       "Entidad",
@@ -171,7 +185,7 @@ export function buildWorkbook(model, { from, to }) {
       "Detalle",
     ],
     payRows.map((r) => r[1]),
-    [12, 8, 18, 28, 16, ...own([16, 22]), ...amtWide, 18],
+    [12, 8, 20, 20, 18, 28, 16, ...own([16, 22]), ...amtWide, 18],
   );
 
   /* ---------- Transferencias ---------- */
@@ -196,6 +210,56 @@ export function buildWorkbook(model, { from, to }) {
       num(t.feeVal.usd, FM),
     ]),
     [12, 18, 18, ...own([16]), ...amtWide, 14],
+  );
+
+  /* ---------- Comisiones bancarias (cuentan como gasto) ---------- */
+  const feeList = model.bankFees
+    .filter((f) => inRange(f.date, from, to))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.ts - b.ts));
+  const wsFee = sheetOf(
+    [
+      "Fecha",
+      "Entidad",
+      "Método",
+      "De qué operación",
+      single ? "Monto" : "Monto (moneda de la entidad)",
+      ...(single ? [] : amtHead),
+    ],
+    feeList.map((f) => [
+      dateCell(f.date),
+      model.entName(f.ent),
+      FEE_METHOD[f.method] || f.method,
+      text(f.src ? (f.isPay ? "Pago de " : "Gasto: ") + (f.src.person || f.src.title) : ""),
+      single
+        ? num(f.val.usd, FM)
+        : num(f.amount, model.entById[f.ent]?.ccy === "usdt" ? FMT_USDT : FMT_MONEY),
+      ...(single ? [] : amts(f.val)),
+    ]),
+    [12, 22, 16, 30, single ? 16 : 26, ...(single ? [] : amtWide)],
+  );
+
+  /* ---------- Ajustes de saldo (correcciones; no son ingresos ni gastos) ---------- */
+  const adjs = model.adjustments
+    .filter((a) => inRange(a.date, from, to))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.ts - b.ts));
+  const wsAdj = sheetOf(
+    [
+      "Fecha",
+      "Entidad",
+      single ? "Monto" : "Monto (moneda de la entidad)",
+      ...(single ? [] : amtHead),
+      "Motivo",
+    ],
+    adjs.map((a) => [
+      dateCell(a.date),
+      model.entName(a.ent),
+      single
+        ? num(a.val.usd, FM)
+        : num(a.native, model.entById[a.ent]?.ccy === "usdt" ? FMT_USDT : FMT_MONEY),
+      ...(single ? [] : amts(a.val)),
+      text(a.note),
+    ]),
+    [12, 22, single ? 16 : 26, ...(single ? [] : amtWide), 30],
   );
 
   /* ---------- Ítems de las compras ---------- */
@@ -257,19 +321,21 @@ export function buildWorkbook(model, { from, to }) {
   );
 
   /* ---------- Resumen ---------- */
-  const inc = model.sumIn(moves, "ingreso", "usd");
-  const exp = model.sumIn(moves, "gasto", "usd");
+  // Ingresos y gastos incluyen los abonos de deudas a crédito (cuentan al pagarse; hoja «Abonos»)
+  const flow = moves.concat(model.payFlowsIn(from, to));
   const sumRow = (label, type) => [
     label,
     ...amts({
-      usd: model.sumIn(moves, type, "usd"),
-      bcv: model.sumIn(moves, type, "bcv"),
-      bin: model.sumIn(moves, type, "bin"),
+      usd: model.sumIn(flow, type, "usd"),
+      bcv: model.sumIn(flow, type, "bcv"),
+      bin: model.sumIn(flow, type, "bin"),
     }),
   ];
   const head = single
     ? ["", `Monto (${cur})`]
     : ["", "USD", "VES (BCV)", "USDT (Binance)"];
+  const inc = model.sumIn(flow, "ingreso", "usd");
+  const exp = model.sumIn(flow, "gasto", "usd");
   const wsSum = XLSX.utils.aoa_to_sheet([
     ["Mi Biyuyo · Exportación a Excel"],
     [],
@@ -279,13 +345,15 @@ export function buildWorkbook(model, { from, to }) {
     ["Movimientos en el período", moves.length],
     [],
     head,
-    sumRow("Ingresos", "ingreso"),
-    sumRow("Gastos", "gasto"),
+    sumRow("Ingresos (incluye cobros de ventas a crédito)", "ingreso"),
+    sumRow("Gastos (incluye pagos de compras a crédito)", "gasto"),
     [
-      single
-        ? "Balance (ingresos - gastos)"
-        : "Balance (ingresos - gastos, USD)",
+      single ? "Balance (ingresos - gastos)" : "Balance (ingresos - gastos, USD)",
       num(inc - exp, FM),
+    ],
+    [
+      "Nota",
+      "Ingresos y Gastos suman también los pagos y cobros de deudas a crédito; en la hoja «Abonos», la columna «Cuenta como» dice cuáles.",
     ],
     sumRow("Por cobrar registrado", "cobrar"),
     sumRow("Por pagar registrado", "pagar"),
@@ -322,6 +390,8 @@ export function buildWorkbook(model, { from, to }) {
   XLSX.utils.book_append_sheet(wb, wsMov, "Movimientos");
   XLSX.utils.book_append_sheet(wb, wsPay, "Abonos");
   XLSX.utils.book_append_sheet(wb, wsTrf, "Transferencias");
+  XLSX.utils.book_append_sheet(wb, wsFee, "Comisiones");
+  XLSX.utils.book_append_sheet(wb, wsAdj, "Ajustes");
   XLSX.utils.book_append_sheet(wb, wsItems, "Ítems");
   XLSX.utils.book_append_sheet(wb, wsEnt, "Entidades");
   return {
@@ -330,6 +400,8 @@ export function buildWorkbook(model, { from, to }) {
       moves: moves.length,
       pays: payRows.length,
       transfers: trfs.length,
+      fees: feeList.length,
+      adjusts: adjs.length,
       items: itemRows.length,
     },
   };
@@ -346,6 +418,8 @@ export function countsFor(model, { from, to }) {
       0,
     ),
     transfers: model.transfers.filter((t) => inRange(t.date, from, to)).length,
+    fees: model.bankFees.filter((f) => inRange(f.date, from, to)).length,
+    adjusts: model.adjustments.filter((a) => inRange(a.date, from, to)).length,
     items: moves.reduce((a, m) => a + m.items.length, 0),
   };
 }
@@ -356,6 +430,8 @@ export function firstDate(model) {
     ...model.moves.map((m) => m.date),
     ...model.moves.flatMap((m) => (m.pays || []).map((p) => p.date)),
     ...model.transfers.map((t) => t.date),
+    ...model.bankFees.map((f) => f.date),
+    ...model.adjustments.map((a) => a.date),
   ].filter(Boolean);
   return dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : todayStr();
 }

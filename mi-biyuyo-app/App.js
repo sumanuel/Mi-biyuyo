@@ -18,6 +18,8 @@ import { ThemeProvider, useTheme } from "./src/contexts/ThemeContext";
 import { AuthProvider, useAuth } from "./src/contexts/AuthContext";
 import { ExchangeRateProvider } from "./src/contexts/ExchangeRateContext";
 import { DataProvider } from "./src/contexts/DataContext";
+import { PeriodProvider } from "./src/contexts/PeriodContext";
+import { navigationRef } from "./src/navigation/ref";
 import { RateNotificationsProvider } from "./src/contexts/RateNotificationsContext";
 import DailyRateWatcher from "./src/components/DailyRateWatcher";
 import { unregisterBackgroundTask } from "./src/services/rateWatcher"; // define la tarea en segundo plano de la tasa diaria
@@ -47,11 +49,19 @@ import ItemsScreen from "./src/screens/main/ItemsScreen";
 import ItemDatesScreen from "./src/screens/main/ItemDatesScreen";
 import CategoryMovesScreen from "./src/screens/main/CategoryMovesScreen";
 import PlannedScreen from "./src/screens/main/PlannedScreen";
+import PendingReceiptsScreen from "./src/screens/main/PendingReceiptsScreen";
 import PlannedFormScreen from "./src/screens/main/PlannedFormScreen";
 import CategoriesScreen from "./src/screens/main/CategoriesScreen";
 import CategoryFormScreen from "./src/screens/main/CategoryFormScreen";
 import EntityMovementsScreen from "./src/screens/main/EntityMovementsScreen";
 import TransferScreen from "./src/screens/main/TransferScreen";
+import AdjustBalanceScreen from "./src/screens/main/AdjustBalanceScreen";
+import PeriodFilterScreen from "./src/screens/main/PeriodFilterScreen";
+import PlansScreen from "./src/screens/main/PlansScreen";
+import SubscribeScreen from "./src/screens/main/SubscribeScreen";
+import TermsScreen from "./src/screens/main/TermsScreen";
+import ArchiveEntityScreen from "./src/screens/main/ArchiveEntityScreen";
+import ArchivedEntitiesScreen from "./src/screens/main/ArchivedEntitiesScreen";
 import ExchangeRateScreen from "./src/screens/main/ExchangeRateScreen";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as NativeSplash from "expo-splash-screen";
@@ -147,6 +157,9 @@ function MainTabs() {
   );
 }
 
+// Tiempo fuera de la app (en segundo plano) tras el cual se vuelve a pedir la huella
+const LOCK_AFTER_MS = 10 * 60 * 1000;
+
 function AppNavigator() {
   const { isDark, colors } = useTheme();
   const { token, loading, restored, logout, profile } = useAuth();
@@ -192,16 +205,21 @@ function AppNavigator() {
     };
   }, [loading, token, restored]);
 
+  // Al volver de segundo plano solo se vuelve a pedir la huella si pasó más de LOCK_AFTER_MS
+  // (como las apps de bancos). Salir un momento (cámara, otra app, una llamada) no bloquea.
   useEffect(() => {
     if (!token) return undefined;
-    let previous = AppState.currentState;
+    let leftAt = null;
     const sub = AppState.addEventListener("change", async (next) => {
-      if (/background/.test(previous) && next === "active") {
-        if (await getBiometricLockEnabled()) {
-          setIsLocked(true);
-        }
+      if (next !== "active") {
+        if (leftAt === null) leftAt = Date.now();
+        return;
       }
-      previous = next;
+      const away = leftAt === null ? 0 : Date.now() - leftAt;
+      leftAt = null;
+      if (away >= LOCK_AFTER_MS && (await getBiometricLockEnabled())) {
+        setIsLocked(true);
+      }
     });
     return () => sub.remove();
   }, [token]);
@@ -231,11 +249,12 @@ function AppNavigator() {
   // pantalla en la que estabas se conservan intactos al desbloquear.
   return (
     <View style={{ flex: 1 }}>
-      <NavigationContainer theme={navTheme}>
+      <NavigationContainer ref={navigationRef} theme={navTheme}>
         <StatusBar style={isDark ? "light" : "dark"} />
         {token ? (
           <ExchangeRateProvider>
             <DataProvider>
+              <PeriodProvider>
               <GuideProvider>
                 <RateNotificationsProvider>
                   <View style={{ flex: 1 }}>
@@ -281,6 +300,10 @@ function AppNavigator() {
                       />
                       <Stack.Screen name="Planned" component={PlannedScreen} />
                       <Stack.Screen
+                        name="PendingReceipts"
+                        component={PendingReceiptsScreen}
+                      />
+                      <Stack.Screen
                         name="PlannedForm"
                         component={PlannedFormScreen}
                       />
@@ -295,6 +318,25 @@ function AppNavigator() {
                       <Stack.Screen
                         name="Transfer"
                         component={TransferScreen}
+                      />
+                      <Stack.Screen
+                        name="PeriodFilter"
+                        component={PeriodFilterScreen}
+                      />
+                      <Stack.Screen name="Plans" component={PlansScreen} />
+                      <Stack.Screen name="Subscribe" component={SubscribeScreen} />
+                      <Stack.Screen name="Terms" component={TermsScreen} />
+                      <Stack.Screen
+                        name="AdjustBalance"
+                        component={AdjustBalanceScreen}
+                      />
+                      <Stack.Screen
+                        name="ArchiveEntity"
+                        component={ArchiveEntityScreen}
+                      />
+                      <Stack.Screen
+                        name="ArchivedEntities"
+                        component={ArchivedEntitiesScreen}
                       />
                       <Stack.Screen
                         name="ExchangeRate"
@@ -325,6 +367,7 @@ function AppNavigator() {
                   </View>
                 </RateNotificationsProvider>
               </GuideProvider>
+              </PeriodProvider>
             </DataProvider>
           </ExchangeRateProvider>
         ) : (

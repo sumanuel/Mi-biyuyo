@@ -5,9 +5,12 @@ const {
   toUsd,
   toUsdFor,
   convertFor,
+  factorOf,
 } = require("../utils/currencyConverter");
 const { getUserCtx } = require("../utils/userContext");
 const { cleanQuantity } = require("../utils/quantity");
+const { cleanFee, insertFee, fail: feeFail } = require("../utils/bankFees");
+const { getPlanState, need, needOpenEntity } = require("../utils/subscription");
 
 // Tipos de categoría que son deudas (por cobrar = loan_given, por pagar = debt)
 const DEBT_TYPES = ["loan_given", "debt"];
@@ -114,6 +117,15 @@ async function assertEntity(userId, entityId) {
   return entityId;
 }
 
+async function getEntity(userId, entityId) {
+  const { rows } = await pool.query(
+    `SELECT id, currency FROM entities WHERE id = $1 AND user_id = $2`,
+    [entityId, userId],
+  );
+  if (!rows.length) throw feeFail(404, "Entidad no encontrada");
+  return rows[0];
+}
+
 async function replaceItems(client, transactionId, items, currency, ctx) {
   await client.query(
     `DELETE FROM transaction_items WHERE transaction_id = $1`,
@@ -165,6 +177,8 @@ exports.create = async (req, res, next) => {
       due_date,
       installments,
       installment_days,
+      down_payment,
+      down_entity_id,
       recurring,
       items,
       receipt_name,
@@ -179,24 +193,62 @@ exports.create = async (req, res, next) => {
     const converted = convertFor(amount, currency, ctx);
     await assertEntity(req.user.id, entity_id);
 
-    // ¿La categoría es de por cobrar / por pagar?
+    // ¿La categoría es de por cobrar / por pagar? ¿Es una categoría propia?
     let isDebtCat = false;
+    let isExpenseCat = false;
+    let isLoanCat = false; // Por cobrar (préstamo): con dinero que sale de una entidad lleva comisión
+    let ownCat = false;
     if (category_id) {
       const { rows: cat } = await client.query(
-        `SELECT type FROM categories WHERE id = $1 AND (user_id = $2 OR user_id IS NULL)`,
+        `SELECT type, user_id FROM categories WHERE id = $1 AND (user_id = $2 OR user_id IS NULL)`,
         [category_id, req.user.id],
       );
       isDebtCat = cat.length > 0 && DEBT_TYPES.includes(cat[0].type);
+      isExpenseCat = cat.length > 0 && cat[0].type === "expense";
+      isLoanCat = cat.length > 0 && cat[0].type === "loan_given";
+      ownCat = cat.length > 0 && cat[0].user_id !== null;
     }
+
+    // Reglas del plan (402 PLAN_REQUIRED): deudas, categorías propias, ítems, recibos y entidades bloqueadas
+    const plan = await getPlanState(req.user.id);
+    if (isDebtCat) need(plan, "debts");
+    if (ownCat) need(plan, "custom_categories");
+    if (Array.isArray(items) && items.length) need(plan, "items");
+    if (receipt_name || receipt_data) need(plan, "receipts");
+    needOpenEntity(plan, entity_id);
     const inst = cleanInstallments(installments, installment_days, isDebtCat);
+
+    // Comisión bancaria (gastos y préstamos por cobrar con dinero que sale): sale de la misma entidad. Premium.
+    const fee = cleanFee(req.body.fee);
+    let feeEntity = null;
+    if (fee) {
+      if (!(isExpenseCat || (isLoanCat && cash !== false)))
+        throw feeFail(422, "La comisión solo aplica a los gastos y a los préstamos por cobrar con dinero que sale de una entidad");
+      if (!entity_id) throw feeFail(422, "Elige la entidad para registrar la comisión");
+      need(plan, "fees");
+      feeEntity = await getEntity(req.user.id, entity_id);
+    }
+
+    // Inicial: solo con cuotas. Es menor que el total y sale de una entidad; se guarda como un abono
+    const down = parseFloat(down_payment) > 0 ? parseFloat(down_payment) : 0;
+    if (down) {
+      if (!inst.installments)
+        return res.status(422).json({ error: "La inicial solo aplica a compras en cuotas" });
+      if (down >= parseFloat(amount) - 0.005)
+        return res.status(422).json({ error: "La inicial debe ser menor al total" });
+      if (!down_entity_id)
+        return res.status(422).json({ error: "Elige la entidad de la que sale la inicial" });
+      await assertEntity(req.user.id, down_entity_id);
+      needOpenEntity(plan, down_entity_id);
+    }
 
     await client.query("BEGIN");
     const { rows } = await client.query(
       `INSERT INTO transactions
          (user_id, category_id, amount, currency, amount_usd, amount_ves, amount_binance,
           description, date, counterpart_name, notes, entity_id, cash, due_date,
-          receipt_name, receipt_data, installments, installment_days, recurring)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+          receipt_name, receipt_data, installments, installment_days, recurring, down_payment)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
       [
         req.user.id,
         category_id || null,
@@ -217,8 +269,38 @@ exports.create = async (req, res, next) => {
         inst.installments,
         inst.installment_days,
         isDebtCat && recurring === true,
+        down || null,
       ],
     );
+    if (down) {
+      const dc = convertFor(down, currency, ctx);
+      await client.query(
+        `INSERT INTO transaction_payments
+           (transaction_id, amount, currency, amount_usd, amount_ves, amount_binance, date, notes, entity_id, rate)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          rows[0].id,
+          down,
+          currency,
+          dc.amount_usd,
+          dc.amount_ves,
+          dc.amount_binance,
+          date || new Date().toISOString().slice(0, 10),
+          "Inicial",
+          down_entity_id,
+          ctx.mode === "single" ? 1 : factorOf(currency, ctx.rates),
+        ],
+      );
+    }
+    if (fee)
+      await insertFee(client, {
+        userId: req.user.id,
+        entity: feeEntity,
+        transactionId: rows[0].id,
+        fee,
+        date: date || new Date().toISOString().slice(0, 10),
+        rates: ctx.rates,
+      });
     await replaceItems(client, rows[0].id, items, currency, ctx);
     await client.query("COMMIT");
     res.status(201).json(rows[0]);
@@ -287,6 +369,23 @@ exports.update = async (req, res, next) => {
     }
 
     const isDebt = DEBT_TYPES.includes(cur.category_type);
+
+    // Reglas del plan (402 PLAN_REQUIRED). Lo que ya existía se conserva; lo nuevo exige Premium
+    const plan = await getPlanState(req.user.id);
+    if (isDebt) need(plan, "debts");
+    if (categoryId !== cur.category_id) {
+      const { rows: own } = await client.query(
+        `SELECT user_id FROM categories WHERE id = $1`,
+        [categoryId],
+      );
+      if (own.length && own[0].user_id !== null) need(plan, "custom_categories");
+    }
+    if (has("items") && Array.isArray(b.items) && b.items.length) need(plan, "items");
+    if (has("receipt_data") && b.receipt_data && b.receipt_data !== cur.receipt_data)
+      need(plan, "receipts");
+    if (has("entity_id") && b.entity_id && String(b.entity_id) !== String(cur.entity_id))
+      needOpenEntity(plan, b.entity_id);
+
     const amount = has("amount")
       ? parseFloat(b.amount)
       : parseFloat(cur.amount);
@@ -349,7 +448,9 @@ exports.update = async (req, res, next) => {
          description = $7, date = $8, counterpart_name = $9, notes = $10,
          entity_id = $11, cash = $12, due_date = $13, status = $14,
          receipt_name = $15, receipt_data = $16, installments = $17,
-         installment_days = $18, recurring = $19, updated_at = NOW()
+         installment_days = $18, recurring = $19,
+         down_payment = CASE WHEN $17::int IS NULL THEN NULL ELSE down_payment END,
+         updated_at = NOW()
        WHERE id = $20 RETURNING *`,
       [
         categoryId,
@@ -374,6 +475,38 @@ exports.update = async (req, res, next) => {
         id,
       ],
     );
+    // Comisión (gastos y préstamos por cobrar con dinero que sale): se reemplaza si llega `fee`; si no llega,
+    // sigue a la fecha y se quita si cambió la entidad (o si el préstamo dejó de mover dinero)
+    const feeOk =
+      cur.category_type === "expense" ||
+      (cur.category_type === "loan_given" && (has("cash") ? b.cash !== false : cur.cash !== false));
+    if (cur.category_type === "loan_given" && !feeOk) {
+      if (has("fee") && cleanFee(b.fee))
+        throw feeFail(422, "La comisión solo aplica cuando el dinero sale de una entidad");
+      await client.query(`DELETE FROM bank_fees WHERE transaction_id = $1`, [id]);
+    }
+    if (feeOk) {
+      if (has("fee")) {
+        const fee = cleanFee(b.fee);
+        await client.query(`DELETE FROM bank_fees WHERE transaction_id = $1`, [id]);
+        if (fee) {
+          if (!entityId) throw feeFail(422, "Elige la entidad para registrar la comisión");
+          need(plan, "fees");
+          await insertFee(client, {
+            userId: req.user.id,
+            entity: await getEntity(req.user.id, entityId),
+            transactionId: id,
+            fee,
+            date: rows[0].date,
+            rates: ctx.rates,
+          });
+        }
+      } else if (String(entityId) !== String(cur.entity_id)) {
+        await client.query(`DELETE FROM bank_fees WHERE transaction_id = $1`, [id]);
+      } else {
+        await client.query(`UPDATE bank_fees SET date = $2 WHERE transaction_id = $1`, [id, rows[0].date]);
+      }
+    }
     if (has("items")) await replaceItems(client, id, b.items, currency, ctx);
     // Si al editar la deuda quedó saldada y es recurrente, se crea la del mes siguiente
     const next =

@@ -1,5 +1,7 @@
-import React, { useState } from "react";
-import { View, TouchableOpacity } from "react-native";
+import { usePlan } from "../../hooks/usePlan";
+import { LockedBlock, PremiumPill } from "../../components/PremiumLock";
+import React, { useEffect, useRef, useState } from "react";
+import { Image, View, TouchableOpacity } from "react-native";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useData, errorMessage } from "../../contexts/DataContext";
 import {
@@ -38,10 +40,12 @@ import {
   fmtEdit,
   defaultCcy,
 } from "../../utils/money";
-import { itemKey, qtyText } from "../../utils/text";
+import { qtyText } from "../../utils/text";
 import { takePhoto, pickFile } from "../../utils/receipt";
+import { receiptData, usePendingReceipts } from "../../utils/pendingReceipts";
 import DateField from "../../components/DateField";
 import { useFocusChain } from "../../hooks/useFocusChain";
+import BankFeeBlock, { useBankFee } from "../../components/BankFeeBlock";
 
 const DUE_OPTS = [
   { l: "7 días", v: 7 },
@@ -57,24 +61,14 @@ const DUE_CUSTOM = 4;
 // Pagos en cuotas: cantidad de cuotas ofrecidas y cada cuántos días vence cada una
 const INST_OPTS = [0, 3, 6, 9, 12];
 const INST_DAYS = 15;
-const SUG_GASTO = [
-  "Queso",
-  "Jamón",
-  "Pan",
-  "Leche",
-  "Huevos",
-  "Vino",
-  "Aceitunas",
-  "Pollo",
-  "Frutas",
-  "Refresco",
-];
-const SUG_PAGAR = ["Cuota", "Intereses", "Seguro", "Comisión"];
 
 export default function MovementFormScreen({ navigation, route }) {
   const chain = useFocusChain();
   const { colors } = useTheme();
   const { model, actions, showToast } = useData();
+  const { can, gate } = usePlan();
+  const canItems = can("items");
+  const canReceipts = can("receipts");
   const { fx } = model;
 
   // Edición: parte de un movimiento existente y conserva las tasas del día en que se registró
@@ -108,6 +102,14 @@ export default function MovementFormScreen({ navigation, route }) {
   const readyF = (k) => (editing ? origF(k) > 0 || fx.ready(k) : fx.ready(k));
   // Sin perder decimales (USDT guarda hasta 4): guardar sin cambios no altera el monto
   const nat = (n) => (n > 0 ? fmtEdit(n, 4) : "");
+  // Costo unitario de un ítem a partir del monto de su línea; el USD se guarda con 4 decimales,
+  // así que se quita el ruido (50,0015 -> 50) cuando el valor está a menos de 0,1 % de 2 decimales
+  const costNat = (line, qty) => {
+    const raw = line / (qty > 0 ? qty : 1);
+    if (!(raw > 0)) return "";
+    const r = Math.round(raw * 100) / 100;
+    return nat(r > 0 && Math.abs(r - raw) <= raw * 0.001 ? r : raw);
+  };
   const lockCcy =
     !!editing && isDebtType(editing.type) && editing.pays.length > 0;
   const paidNat = lockCcy ? model.paidNative(editing) : 0;
@@ -117,8 +119,7 @@ export default function MovementFormScreen({ navigation, route }) {
         id: "p" + i,
         name: it.name,
         qty: it.qty ? qtyText(it.qty) : "1",
-        amt:
-          it.amt > 0 ? fmtIn(it.amt, plan.ccy === "bin" ? 3 : undefined) : "",
+        cost: costNat(it.amt, it.qty),
       }))
     : [];
   const initItems = plan
@@ -128,9 +129,9 @@ export default function MovementFormScreen({ navigation, route }) {
           id: "e" + i,
           name: it.name,
           qty: it.qty ? qtyText(it.qty) : "1",
-          amt:
+          cost:
             it.usd > 0 && origOk
-              ? nat(it.usd * (editing.amount / editing.usd))
+              ? costNat(it.usd * (editing.amount / editing.usd), it.qty)
               : "",
         }))
       : [];
@@ -158,21 +159,49 @@ export default function MovementFormScreen({ navigation, route }) {
     editing?.dueBase || addDays(editing ? editing.date : todayStr(), 30),
   );
   const [inst, setInst] = useState(editing?.inst || 0);
+  // Inicial de una compra a cuotas (solo al crear) y la entidad de la que sale cuando la deuda no tiene una
+  const [down, setDown] = useState("");
+  const [downEnt, setDownEnt] = useState(null);
   const [rec, setRec] = useState(!!editing?.recurring);
   const [cashPagar, setCashPagar] = useState(editing ? editing.cash : false);
   const [items, setItems] = useState(initItems);
   const [itemsOpen, setItemsOpen] = useState(initItems.length > 0);
   const [iName, setIName] = useState("");
-  // Desde un plan: el monto por ítem se activa solo si todos los ítems lo tienen (si no, no bloquea el guardado)
-  const [itemsAmt, setItemsAmt] = useState(
-    plan
-      ? initItems.length > 0 && initItems.every((i) => i.amt)
-      : initItems.some((i) => i.amt),
-  );
   const [receipt, setReceipt] = useState(
     editing?.receipt ? { name: editing.receipt, existing: true } : null,
   );
+  // Recibo pendiente (foto guardada con prisa) que se está registrando: precarga la descripción,
+  // la adjunta como recibo si el plan lo permite y se quita de pendientes al guardar
+  const { list: pendingList, remove: removePending } = usePendingReceipts();
+  const pending = !editing
+    ? pendingList.find((r) => r.id === route.params?.pendingId) || null
+    : null;
+  const pendingLoaded = useRef(false);
+  useEffect(() => {
+    if (!pending || pendingLoaded.current) return;
+    pendingLoaded.current = true;
+    if (pending.note) setDesc((d) => d || pending.note);
+    if (canReceipts)
+      receiptData(pending)
+        .then((data) =>
+          setReceipt((r) => r || { name: "Recibo_pendiente.jpg", data }),
+        )
+        .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pending?.id]);
   const [busy, setBusy] = useState(false);
+  // Comisión bancaria (gastos y préstamos por cobrar, cuando el dinero sale de la entidad): según la
+  // entidad elegida y el monto; al editar, la ya guardada
+  const feeEnt =
+    model.entById[entId] ||
+    model.ents.find((e) => !e.locked || (editing && e.id === editing.ent));
+  const savedFee = editing ? model.bankFees.find((f) => f.txId === editing.id) : null;
+  const fee = useBankFee(
+    model,
+    type === "gasto" || type === "cobrar" ? feeEnt : null,
+    toUsdE(ccy, parseNum(amount)),
+    savedFee ? { method: savedFee.method, amount: savedFee.amount } : null,
+  );
 
   if (!cat) {
     return (
@@ -185,39 +214,41 @@ export default function MovementFormScreen({ navigation, route }) {
 
   const amtNum = parseNum(amount);
   const usdVal = toUsdE(ccy, amtNum);
-  const entSel = entId && model.entById[entId] ? entId : model.ents[0]?.id;
+  const pickable = model.ents.filter(
+    (e) => !e.locked || (editing && e.id === editing.ent),
+  );
+  const entSel = entId && model.entById[entId] ? entId : pickable[0]?.id;
   // Por cobrar: el dinero ya salió. Por pagar: solo suma al saldo si el usuario lo recibió.
   const cash = type !== "pagar" || cashPagar;
   const needsEnt = !isDebt || cash;
-  const noEnts = model.ents.length === 0;
+  const noEnts = pickable.length === 0;
 
-  const itemsSumUsd = itemsAmt
-    ? items.reduce((a, it) => a + toUsdE(ccy, parseNum(it.amt)), 0)
-    : 0;
-  const missing = itemsAmt
-    ? items.filter((it) => parseNum(it.amt) <= 0).length
-    : 0;
-  const overItems = itemsAmt && itemsSumUsd > usdVal + 0.005;
-  const itemsInvalid =
-    showItems && itemsAmt && items.length > 0 && (missing > 0 || overItems);
+  // Subtotal de cada ítem = cantidad x costo unitario (el costo es opcional)
+  const lineOf = (it) => {
+    const c = parseNum(it.cost);
+    const q = parseNum(it.qty);
+    return c > 0 ? Math.round(c * (q > 0 ? q : 1) * 10000) / 10000 : 0;
+  };
+  const itemsSum = items.reduce((a, it) => a + lineOf(it), 0);
+  const itemsSumUsd = items.reduce((a, it) => a + toUsdE(ccy, lineOf(it)), 0);
+  const withCost = items.filter((it) => lineOf(it) > 0).length;
+  const overItems = withCost > 0 && itemsSumUsd > usdVal + 0.005;
+  const itemsInvalid = showItems && overItems;
   const rateMissing = !readyF(ccy);
   const belowPaid = lockCcy && amtNum > 0 && amtNum < paidNat - 0.01;
 
   let itemsMsg = "";
   let itemsMsgDanger = false;
-  if (items.length && !itemsAmt)
-    itemsMsg = `${nTxt(items.length, "ítem")} sin monto. El total sigue siendo ${fx.money(ccy, amtNum)}.`;
-  if (items.length && itemsAmt) {
+  if (items.length && !withCost)
+    itemsMsg = `Pon el costo unitario para detallar el gasto. El total sigue siendo ${fx.money(ccy, amtNum)}.`;
+  if (withCost) {
     const rest = fromUsdE(ccy, Math.max(0, usdVal - itemsSumUsd));
     if (overItems) {
       itemsMsg = `La suma de los ítems supera el total en ${fx.money(ccy, fromUsdE(ccy, itemsSumUsd - usdVal))}.`;
       itemsMsgDanger = true;
-    } else if (missing > 0) {
-      itemsMsg = `Falta el monto de ${nTxt(missing, "ítem")}.`;
-      itemsMsgDanger = true;
     } else {
       itemsMsg =
-        `Detallado ${fx.money(ccy, fromUsdE(ccy, itemsSumUsd))} de ${fx.money(ccy, amtNum)}` +
+        `Detallado ${fx.money(ccy, itemsSum)} de ${fx.money(ccy, amtNum)}` +
         (rest > 0.005
           ? `. Sin detallar ${fx.money(ccy, rest)}.`
           : ". Todo detallado.");
@@ -237,8 +268,21 @@ export default function MovementFormScreen({ navigation, route }) {
   const lastDue =
     inst && firstDue ? addDays(firstDue, INST_DAYS * (inst - 1)) : null;
 
+  // Inicial: se paga al registrar la compra y las cuotas se reparten sobre el resto
+  const downNum = !editing && isDebt && inst ? parseNum(down) : 0;
+  const downBad = downNum > 0 && amtNum > 0 && downNum >= amtNum - 0.005;
+  const downEntId = cash
+    ? entSel
+    : downEnt && model.entById[downEnt]
+      ? downEnt
+      : pickable[0]?.id;
+  const downNoEnt = downNum > 0 && !downEntId;
+  const financed = Math.max(0, amtNum - (editing ? editing.down || 0 : downNum));
+
   const canSave =
     amtNum > 0 &&
+    !downBad &&
+    !downNoEnt &&
     !dueBad &&
     !itemsInvalid &&
     !rateMissing &&
@@ -249,16 +293,13 @@ export default function MovementFormScreen({ navigation, route }) {
   const addNamed = (name) => {
     const n = String(name || "").trim();
     if (!n) return;
+    // El último agregado queda de primero, junto al campo de nombre: no hay que bajar al final
     setItems((prev) => [
+      { id: `i${Date.now()}-${prev.length}`, name: n, qty: "1", cost: "" },
       ...prev,
-      { id: `i${Date.now()}-${prev.length}`, name: n, qty: "1", amt: "" },
     ]);
     setIName("");
   };
-  const sugg = (type === "pagar" ? SUG_PAGAR : SUG_GASTO)
-    .filter((n) => !items.some((it) => itemKey(it.name) === itemKey(n)))
-    .slice(0, 6);
-
   const attach = async (fn) => {
     try {
       const r = await fn();
@@ -285,15 +326,23 @@ export default function MovementFormScreen({ navigation, route }) {
         recurring: isDebt && rec,
         installments: isDebt && inst ? inst : null,
         installment_days: isDebt && inst ? INST_DAYS : null,
-        items: showItems
-          ? items.map((it) => ({
-              name: it.name,
-              quantity: parseNum(it.qty) > 0 ? parseNum(it.qty) : null,
-              amount:
-                itemsAmt && parseNum(it.amt) > 0 ? parseNum(it.amt) : null,
-            }))
-          : [],
       };
+      if (downNum > 0) {
+        body.down_payment = downNum;
+        body.down_entity_id = downEntId;
+      }
+      if (type === "gasto" || type === "cobrar") {
+        const fb = fee.body();
+        if (fb) body.fee = fb;
+        else if (editing && can("fees")) body.fee = null; // quita la comisión guardada
+      }
+      if (!showItems) body.items = [];
+      else if (canItems)
+        body.items = items.map((it) => ({
+          name: it.name,
+          quantity: parseNum(it.qty) > 0 ? parseNum(it.qty) : null,
+          amount: lineOf(it) > 0 ? lineOf(it) : null,
+        }));
       // Recibo: sin cambios si ya existía y no se tocó
       if (!receipt?.existing) {
         body.receipt_name = receipt ? receipt.name : null;
@@ -305,6 +354,7 @@ export default function MovementFormScreen({ navigation, route }) {
         navigation.goBack();
       } else {
         const created = await actions.createMovement(body);
+        if (pending) await removePending(pending.id).catch(() => {});
         navigation.replace("MovementSaved", { id: created.id });
       }
     } catch (err) {
@@ -315,7 +365,7 @@ export default function MovementFormScreen({ navigation, route }) {
 
   const entChips = (
     <ChipRow>
-      {model.ents.map((e) => (
+      {pickable.map((e) => (
         <Chip
           key={e.id}
           label={e.name}
@@ -527,7 +577,12 @@ export default function MovementFormScreen({ navigation, route }) {
         <OnlyMulti>
           <View style={{ height: 1, backgroundColor: colors.divider }} />
         </OnlyMulti>
-        <ConvRows title="EQUIVALENCIAS" rows={convRows} tint={tint} />
+        <ConvRows
+          title="EQUIVALENCIAS"
+          rows={convRows}
+          tint={tint}
+          collapsible
+        />
       </Card>
 
       {isDebt ? (
@@ -552,7 +607,7 @@ export default function MovementFormScreen({ navigation, route }) {
       {showItems ? (
         <Card style={{ gap: 12 }}>
           <TouchableOpacity
-            onPress={() => setItemsOpen((v) => !v)}
+            onPress={() => (canItems ? setItemsOpen((v) => !v) : gate("items"))}
             activeOpacity={0.8}
             accessibilityRole="button"
             accessibilityState={{ expanded: itemsOpen }}
@@ -566,9 +621,13 @@ export default function MovementFormScreen({ navigation, route }) {
             <Txt style={{ flex: 1, fontSize: 14, fontWeight: "700" }}>
               Detalle de la compra
             </Txt>
-            <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
-              {items.length ? nTxt(items.length, "ítem") : "Opcional"}
-            </Txt>
+            {canItems ? (
+              <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
+                {items.length ? nTxt(items.length, "ítem") : "Opcional"}
+              </Txt>
+            ) : (
+              <PremiumPill />
+            )}
             <View
               style={{ transform: [{ rotate: itemsOpen ? "90deg" : "0deg" }] }}
             >
@@ -588,24 +647,24 @@ export default function MovementFormScreen({ navigation, route }) {
                   onChangeText={setIName}
                   {...chain(3, { last: true })}
                   onSubmitEditing={() => addNamed(iName)}
-                  placeholder="Ej: queso, jamón, vino"
+                  placeholder="Ej: queso, harina, café"
                   accessibilityLabel="Nuevo ítem"
                   style={{
                     flex: 1,
                     minWidth: 0,
-                    minHeight: 48,
+                    minHeight: 36,
                     borderWidth: 1,
                     borderColor: colors.border,
                     borderRadius: 12,
                     backgroundColor: colors.surface,
                     paddingHorizontal: 14,
-                    fontSize: 15,
+                    fontSize: 14,
                   }}
                 />
                 <TouchableOpacity
                   onPress={() => addNamed(iName)}
                   style={{
-                    minHeight: 48,
+                    minHeight: 36,
                     paddingHorizontal: 16,
                     borderRadius: 12,
                     backgroundColor: tint.strong,
@@ -624,164 +683,194 @@ export default function MovementFormScreen({ navigation, route }) {
                   </Txt>
                 </TouchableOpacity>
               </View>
-              <ChipRow>
-                {sugg.map((n) => (
-                  <TouchableOpacity
-                    key={n}
-                    onPress={() => addNamed(n)}
-                    style={{
-                      minHeight: 44,
-                      paddingHorizontal: 14,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderStyle: "dashed",
-                      borderColor: colors.disabled,
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
-                  >
-                    <Txt style={{ fontSize: 13, fontWeight: "600" }}>+ {n}</Txt>
-                  </TouchableOpacity>
-                ))}
-              </ChipRow>
               <View>
-                {items.length ? (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                    }}
-                  >
-                    <View style={{ flex: 1 }} />
-                    <Txt
+                {items.map((it, idx) => {
+                  const line = lineOf(it);
+                  const costBad = parseNum(it.cost) > 0 && overItems;
+                  return (
+                    <View
+                      key={it.id}
                       style={{
-                        width: 58,
-                        textAlign: "center",
-                        fontSize: 11,
-                        fontWeight: "700",
-                        color: colors.textSecondary,
+                        gap: 6,
+                        paddingVertical: 6,
+                        borderBottomWidth: 1,
+                        borderBottomColor: colors.divider,
                       }}
                     >
-                      Cantidad
-                    </Txt>
-                    {itemsAmt ? (
-                      <Txt
+                      <View
                         style={{
-                          width: 92,
-                          textAlign: "center",
-                          fontSize: 11,
-                          fontWeight: "700",
-                          color: colors.textSecondary,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
                         }}
                       >
-                        Monto
-                      </Txt>
-                    ) : null}
-                    <View style={{ width: 44 }} />
-                  </View>
-                ) : null}
-                {items.map((it, idx) => (
-                  <View
-                    key={it.id}
+                        <Txt
+                          numberOfLines={2}
+                          style={{ flex: 1, fontSize: 15, fontWeight: "700" }}
+                        >
+                          {it.name}
+                        </Txt>
+                        <TouchableOpacity
+                          onPress={() =>
+                            setItems((prev) =>
+                              prev.filter((x) => x.id !== it.id),
+                            )
+                          }
+                          accessibilityLabel={`Quitar ${it.name}`}
+                          style={{
+                            width: 44,
+                            height: 28,
+                            alignItems: "flex-end",
+                            justifyContent: "center",
+                          }}
+                        >
+                          <Icon
+                            name="close"
+                            size={18}
+                            color={colors.textSecondary}
+                            stroke={2}
+                          />
+                        </TouchableOpacity>
+                      </View>
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "flex-end",
+                          gap: 8,
+                        }}
+                      >
+                        <View style={{ width: 52, gap: 4 }}>
+                          <Txt
+                            style={{
+                              fontSize: 11,
+                              fontWeight: "600",
+                              color: colors.textSecondary,
+                            }}
+                          >
+                            Cantidad
+                          </Txt>
+                          <Input
+                            value={it.qty}
+                            onChangeText={(v) =>
+                              setItems((prev) =>
+                                prev.map((x) =>
+                                  x.id === it.id ? { ...x, qty: v } : x,
+                                ),
+                              )
+                            }
+                            keyboardType="decimal-pad"
+                            placeholder="1"
+                            accessibilityLabel={`Cantidad de ${it.name}`}
+                            {...chain(10 + idx * 2)}
+                            style={{
+                              minHeight: 32,
+                              borderWidth: 1,
+                              borderColor: colors.border,
+                              borderRadius: 10,
+                              backgroundColor: colors.surface,
+                              paddingHorizontal: 8,
+                              textAlign: "right",
+                              fontSize: 14,
+                              fontWeight: "700",
+                            }}
+                          />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                          <Txt
+                            style={{
+                              fontSize: 11,
+                              fontWeight: "600",
+                              color: colors.textSecondary,
+                            }}
+                          >
+                            Costo unit. (opcional)
+                          </Txt>
+                          <Input
+                            value={it.cost}
+                            onChangeText={(v) =>
+                              setItems((prev) =>
+                                prev.map((x) =>
+                                  x.id === it.id ? { ...x, cost: v } : x,
+                                ),
+                              )
+                            }
+                            keyboardType="decimal-pad"
+                            placeholder={fmtIn(0)}
+                            accessibilityLabel={`Costo unitario de ${it.name}`}
+                            {...chain(11 + idx * 2, {
+                              last: idx === items.length - 1,
+                            })}
+                            style={{
+                              minHeight: 32,
+                              borderWidth: 1,
+                              borderColor: costBad
+                                ? colors.danger.border
+                                : colors.border,
+                              borderRadius: 10,
+                              backgroundColor: colors.surface,
+                              paddingHorizontal: 8,
+                              textAlign: "right",
+                              fontSize: 14,
+                              fontWeight: "700",
+                            }}
+                          />
+                        </View>
+                        <View
+                          style={{
+                            minWidth: 108,
+                            alignItems: "flex-end",
+                            gap: 4,
+                            paddingBottom: 7,
+                          }}
+                        >
+                          <Txt
+                            style={{
+                              fontSize: 11,
+                              fontWeight: "600",
+                              color: colors.textSecondary,
+                            }}
+                          >
+                            Subtotal
+                          </Txt>
+                          <Txt
+                            style={{
+                              fontSize: 14,
+                              fontWeight: "700",
+                              color:
+                                line > 0
+                                  ? colors.text
+                                  : colors.textSecondary,
+                            }}
+                          >
+                            {line > 0 ? fx.money(ccy, line) : "—"}
+                          </Txt>
+                        </View>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+              {items.length > 0 && itemsSum > 0 ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingTop: 4,
+                  }}
+                >
+                  <Txt style={{ fontSize: 15, fontWeight: "700" }}>Total</Txt>
+                  <Txt
                     style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                      paddingVertical: 6,
-                      borderBottomWidth: 1,
-                      borderBottomColor: colors.divider,
+                      fontSize: 18,
+                      fontWeight: "800",
+                      color: tint.strong,
                     }}
                   >
-                    <Txt
-                      numberOfLines={2}
-                      style={{ flex: 1, fontSize: 14, fontWeight: "600" }}
-                    >
-                      {it.name}
-                    </Txt>
-                    <Input
-                      value={it.qty}
-                      onChangeText={(v) =>
-                        setItems((prev) =>
-                          prev.map((x) =>
-                            x.id === it.id ? { ...x, qty: v } : x,
-                          ),
-                        )
-                      }
-                      keyboardType="decimal-pad"
-                      placeholder="Cant."
-                      accessibilityLabel={`Cantidad de ${it.name}`}
-                      {...chain(10 + idx * 2, {
-                        last: !itemsAmt && idx === items.length - 1,
-                      })}
-                      style={{
-                        width: 58,
-                        minHeight: 40,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                        borderRadius: 10,
-                        backgroundColor: colors.surface,
-                        paddingHorizontal: 6,
-                        textAlign: "center",
-                        fontSize: 14,
-                        fontWeight: "700",
-                      }}
-                    />
-                    {itemsAmt ? (
-                      <Input
-                        value={it.amt}
-                        onChangeText={(v) =>
-                          setItems((prev) =>
-                            prev.map((x) =>
-                              x.id === it.id ? { ...x, amt: v } : x,
-                            ),
-                          )
-                        }
-                        keyboardType="decimal-pad"
-                        placeholder={fmtIn(0)}
-                        accessibilityLabel={`Monto de ${it.name}`}
-                        {...chain(11 + idx * 2, {
-                          last: idx === items.length - 1,
-                        })}
-                        style={{
-                          width: 92,
-                          minHeight: 40,
-                          borderWidth: 1,
-                          borderColor:
-                            parseNum(it.amt) <= 0
-                              ? colors.danger.border
-                              : colors.border,
-                          borderRadius: 10,
-                          backgroundColor: colors.surface,
-                          paddingHorizontal: 10,
-                          textAlign: "right",
-                          fontSize: 14,
-                          fontWeight: "700",
-                        }}
-                      />
-                    ) : null}
-                    <TouchableOpacity
-                      onPress={() =>
-                        setItems((prev) => prev.filter((x) => x.id !== it.id))
-                      }
-                      accessibilityLabel={`Quitar ${it.name}`}
-                      style={{
-                        width: 44,
-                        height: 44,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Icon
-                        name="close"
-                        size={18}
-                        color={colors.textSecondary}
-                        stroke={2}
-                      />
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </View>
+                    {fx.money(ccy, itemsSum)}
+                  </Txt>
+                </View>
+              ) : null}
               {itemsMsg ? (
                 <Txt
                   style={{
@@ -796,56 +885,27 @@ export default function MovementFormScreen({ navigation, route }) {
                   {itemsMsg}
                 </Txt>
               ) : null}
-              <TouchableOpacity
-                onPress={() => setItemsAmt((v) => !v)}
-                accessibilityRole="switch"
-                accessibilityState={{ checked: itemsAmt }}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                  minHeight: 48,
-                }}
-              >
-                <View
-                  style={{
-                    width: 44,
-                    height: 26,
-                    borderRadius: 13,
-                    backgroundColor: itemsAmt ? tint.strong : colors.disabled,
-                    justifyContent: "center",
-                  }}
-                >
-                  <View
-                    style={{
-                      position: "absolute",
-                      top: 3,
-                      left: itemsAmt ? 21 : 3,
-                      width: 20,
-                      height: 20,
-                      borderRadius: 10,
-                      backgroundColor: "#ffffff",
-                    }}
-                  />
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Txt style={{ fontSize: 14, fontWeight: "700" }}>
-                    Asignar monto a cada ítem
-                  </Txt>
-                  <Txt
-                    style={{
-                      fontSize: 12,
-                      lineHeight: 16,
-                      color: colors.textSecondary,
-                    }}
-                  >
-                    Cada ítem lleva su monto y la suma no puede pasar del total.
-                    Da estadísticas más precisas.
-                  </Txt>
-                </View>
-              </TouchableOpacity>
             </>
           ) : null}
+        </Card>
+      ) : null}
+
+      {pending ? (
+        <Card style={{ gap: 10, flexDirection: "row", alignItems: "center" }}>
+          <Image
+            source={{ uri: pending.uri }}
+            style={{ width: 56, height: 74, borderRadius: 8 }}
+          />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt style={{ fontSize: 14, fontWeight: "700" }}>
+              Recibo pendiente
+            </Txt>
+            <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
+              {canReceipts
+                ? "Se adjunta a este gasto y sale de pendientes al guardar."
+                : "Sale de pendientes al guardar. Adjuntarlo al gasto es Premium."}
+            </Txt>
+          </View>
         </Card>
       ) : null}
 
@@ -858,9 +918,13 @@ export default function MovementFormScreen({ navigation, route }) {
           }}
         >
           <Txt style={{ fontSize: 14, fontWeight: "700" }}>Recibo</Txt>
-          <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
-            Opcional
-          </Txt>
+          {canReceipts ? (
+            <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
+              Opcional
+            </Txt>
+          ) : (
+            <PremiumPill />
+          )}
         </View>
         {receipt ? (
           <View
@@ -918,7 +982,7 @@ export default function MovementFormScreen({ navigation, route }) {
             ].map(([label, icon, fn]) => (
               <TouchableOpacity
                 key={label}
-                onPress={() => attach(fn)}
+                onPress={() => (canReceipts ? attach(fn) : gate("receipts"))}
                 style={{
                   flex: 1,
                   minHeight: 52,
@@ -946,6 +1010,9 @@ export default function MovementFormScreen({ navigation, route }) {
       </View>
 
       {!isDebt ? entBlock : null}
+      {type === "gasto" && !noEnts ? (
+        <BankFeeBlock fee={fee} model={model} tint={tint} />
+      ) : null}
 
       {type === "pagar" ? (
         <View style={{ gap: 8 }}>
@@ -988,6 +1055,9 @@ export default function MovementFormScreen({ navigation, route }) {
         </View>
       ) : null}
       {isDebt && cash ? entBlock : null}
+      {type === "cobrar" && !noEnts ? (
+        <BankFeeBlock fee={fee} model={model} tint={tint} />
+      ) : null}
 
       {isDebt ? (
         <View style={{ gap: 8 }}>
@@ -1020,12 +1090,68 @@ export default function MovementFormScreen({ navigation, route }) {
               }}
             >
               {amtNum > 0
-                ? `${inst} cuotas de ${fx.money(ccy, amtNum / inst)}, una cada ${INST_DAYS} días.`
+                ? `${inst} cuotas de ${fx.money(ccy, financed / inst)}${downNum > 0 || editing?.down ? " (sobre el resto)" : ""}, una cada ${INST_DAYS} días.`
                 : `${inst} cuotas, una cada ${INST_DAYS} días.`}
               {firstDue && lastDue
                 ? ` Primera: ${fullDate(firstDue)} · Última: ${fullDate(lastDue)}.`
                 : ""}
             </Txt>
+          ) : null}
+          {inst && editing?.down ? (
+            <Txt style={{ fontSize: 12, color: colors.textSecondary, lineHeight: 17 }}>
+              {`Inicial pagada: ${fx.money(ccy, editing.down)}. Las cuotas se reparten sobre el resto.`}
+            </Txt>
+          ) : null}
+          {inst && !editing ? (
+            <View style={{ gap: 6 }}>
+              <Label>Inicial (opcional)</Label>
+              <Input
+                value={down}
+                onChangeText={setDown}
+                keyboardType="decimal-pad"
+                placeholder={fmtIn(0)}
+                accessibilityLabel="Inicial de la compra"
+                style={{
+                  minHeight: 44,
+                  borderWidth: 1,
+                  borderColor: downBad ? colors.danger.border : colors.border,
+                  borderRadius: 12,
+                  backgroundColor: colors.surface,
+                  paddingHorizontal: 14,
+                  fontSize: 15,
+                }}
+              />
+              {downBad ? (
+                <Txt style={{ fontSize: 12, color: colors.danger.fg }}>
+                  La inicial debe ser menor al total.
+                </Txt>
+              ) : downNum > 0 ? (
+                <Txt style={{ fontSize: 12, color: colors.textSecondary, lineHeight: 17 }}>
+                  {`Se registra hoy como un abono de ${fx.money(ccy, downNum)} y quedan ${fx.money(ccy, financed)} para las cuotas.`}
+                </Txt>
+              ) : null}
+              {downNum > 0 && !cash && !noEnts ? (
+                <>
+                  <Label>¿De qué entidad sale la inicial?</Label>
+                  <ChipRow>
+                    {pickable.map((e) => (
+                      <Chip
+                        key={e.id}
+                        label={e.name}
+                        active={e.id === downEntId}
+                        color={tint.strong}
+                        onPress={() => setDownEnt(e.id)}
+                      />
+                    ))}
+                  </ChipRow>
+                </>
+              ) : null}
+              {downNoEnt ? (
+                <Txt style={{ fontSize: 12, color: colors.danger.fg }}>
+                  Necesitas una entidad para pagar la inicial.
+                </Txt>
+              ) : null}
+            </View>
           ) : null}
         </View>
       ) : null}

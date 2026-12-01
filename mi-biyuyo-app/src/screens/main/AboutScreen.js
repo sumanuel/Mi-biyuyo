@@ -8,25 +8,34 @@ import app from "../../../app.json";
 
 const FEATURES = [
   "Ingresos, gastos, por cobrar y por pagar en USD, bolívares (BCV) y USDT (Binance)",
-  "Por cobrar y por pagar con abonos, cuotas y fecha de vencimiento",
+  "Por cobrar y por pagar con abonos, cuotas (con inicial opcional) y fecha de vencimiento",
   "Entidades (efectivo, bancos, billeteras) con transferencias entre ellas, ordenadas como prefieras",
+  "Comisiones por entidad (pago móvil, transferencia o por movimiento): se descuentan del saldo y se ven como gasto",
   "Cada movimiento conserva la tasa del día en que se registró",
   "Tus propias categorías: créalas, ocúltalas o elimínalas",
-  "Detalle de las compras con cantidad y monto por ítem, y qué es lo que más compras",
+  "Detalle de las compras con cantidad y costo por ítem, y qué es lo que más compras",
   "Gastos planificados: prepara tu lista y regístrala cuando llegue el momento",
   "Cuánto te queda en cada entidad y en Mi saldo después de cada movimiento",
-  "Estadísticas por rango de fechas, con el detalle de cada categoría, y alertas de saldo bajo",
+  "Un filtro de fechas único para toda la app, estadísticas con el detalle de cada categoría y alertas de saldo bajo",
+  "Corrige el saldo de una entidad con un ajuste y archiva las que ya no uses, sin perder su historial",
+  "Foto de recibo con un toque cuando tengas prisa y registra el movimiento después (gratis)",
+  "Exporta tus movimientos a Excel",
+  "Comparte tus datos de pago como imagen con código QR",
   "Bloqueo con tu huella para proteger tus datos",
 ];
 const FEATURES_SINGLE = [
   "Ingresos, gastos, por cobrar y por pagar en la moneda de tu país",
-  "Por cobrar y por pagar con abonos, cuotas y fecha de vencimiento",
+  "Por cobrar y por pagar con abonos, cuotas (con inicial opcional) y fecha de vencimiento",
   "Entidades (efectivo, bancos, billeteras) con transferencias entre ellas, ordenadas como prefieras",
+  "Comisiones por entidad: se descuentan del saldo y se ven como gasto",
   "Tus propias categorías: créalas, ocúltalas o elimínalas",
   "Detalle de las compras con cantidad y monto por ítem, y qué es lo que más compras",
   "Gastos planificados: prepara tu lista y regístrala cuando llegue el momento",
   "Cuánto te queda en cada entidad y en Mi saldo después de cada movimiento",
   "Estadísticas por rango de fechas, con el detalle de cada categoría, y alertas de saldo bajo",
+  "Corrige el saldo de una entidad con un ajuste y archiva las que ya no uses, sin perder su historial",
+  "Foto de recibo con un toque cuando tengas prisa y registra el movimiento después (gratis)",
+  "Exporta tus movimientos a Excel",
   "Montos con el formato de números de tu país",
   "Bloqueo con tu huella para proteger tus datos",
 ];
@@ -39,7 +48,7 @@ export default function AboutScreen({ navigation }) {
   const profile = useProfile();
   const features = profile.single ? FEATURES_SINGLE : FEATURES;
 
-  const { showToast } = useData();
+  const { showToast, plan } = useData();
 
   // Abre el correo con el asunto y los datos de la app ya puestos (sin datos personales)
   const writeSupport = () => {
@@ -106,6 +115,30 @@ export default function AboutScreen({ navigation }) {
           </View>
         ))}
       </Card>
+
+      <Button
+        label="Términos, privacidad y reembolsos"
+        outline
+        height={48}
+        style={{ borderRadius: 14 }}
+        onPress={() => navigation.navigate("Terms")}
+      />
+
+      {plan.enabled ? (
+        <Card style={{ gap: 6 }}>
+          <Txt style={{ fontSize: 14, fontWeight: "700" }}>
+            Planes Gratis y Premium
+          </Txt>
+          <Txt
+            style={{ fontSize: 13, lineHeight: 18, color: colors.textSecondary }}
+          >
+            Mi Biyuyo tiene un plan Gratis (1 entidad, ingresos, gastos y
+            estadísticas básicas) y un plan Premium con todas las funciones. Tus
+            datos nunca se borran al cambiar de plan. Mira el detalle en Ajustes
+            &gt; Mi plan.
+          </Txt>
+        </Card>
+      ) : null}
 
       {profile.single ? null : (
         <Card style={{ gap: 6 }}>

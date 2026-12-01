@@ -131,7 +131,11 @@ export function buildModel(raw, ratesOverride, profile) {
     active: false,
   });
 
-  const ents = (empty ? [] : raw.entities || []).map((e) => {
+  // Plan Gratis: solo la primera entidad queda activa; las demás son de solo lectura (`locked`)
+  const lockedIds = (!empty && raw.subscription?.locked_entity_ids) || [];
+
+  // Todas las entidades (también las archivadas, para mostrar su nombre y su historial)
+  const allEnts = (empty ? [] : raw.entities || []).map((e) => {
     const init = e.initial_usd || 0;
     // Saldo inicial en la moneda de la entidad (no cambia con las tasas)
     const initNative =
@@ -156,15 +160,22 @@ export function buildModel(raw, ratesOverride, profile) {
       },
       pt: e.payment_type || "none",
       pd: e.payment_data || [],
+      feeRules: e.fee_rules || null, // comisiones por método: { pago_movil: {pct,min,max}, transferencia: {...} }
       alert: e.alert_usd,
-      include: e.include_in_balance !== false, // ¿suma a Mi saldo?
+      locked: lockedIds.includes(e.id), // solo lectura por el plan: no recibe movimientos
+      archived: !!e.archived, // archivada: no suma a Mi saldo ni sale al registrar; conserva su historial
+      include: e.include_in_balance !== false && !e.archived, // ¿suma a Mi saldo?
       created: e.created || null,
       d: e.created ? daysAgo(e.created) : 0,
       ts: e.ts || 0,
     };
   });
+  // `ents` = las activas (listas, selectores, Mi saldo); `archivedEnts` = las archivadas
+  const ents = allEnts.filter((e) => !e.archived);
+  const openEnts = ents.filter((e) => !e.locked); // las que pueden recibir movimientos
+  const archivedEnts = allEnts.filter((e) => e.archived);
   const entById = {};
-  ents.forEach((e) => (entById[e.id] = e));
+  allEnts.forEach((e) => (entById[e.id] = e));
   const entName = (id) => (entById[id] ? entById[id].name : "");
 
   const moves = (empty ? [] : raw.transactions || []).map((t) => {
@@ -192,6 +203,7 @@ export function buildModel(raw, ratesOverride, profile) {
       // Cuotas: nº de cuotas, cada cuántos días y fecha de la primera (dueDate pasa a ser la próxima sin pagar)
       inst: t.installments || 0,
       instDays: t.installment_days || 0,
+      down: t.installment_days && t.down_payment > 0 ? t.down_payment : 0, // inicial (en la moneda de la deuda)
       dueBase: t.due_date || null,
       recurring: !!t.recurring, // se repite cada mes: al saldarse se crea la siguiente
       notes: t.notes || null,
@@ -256,6 +268,65 @@ export function buildModel(raw, ratesOverride, profile) {
     ccy: CCY_FROM_API[t.currency] || "usd",
   }));
 
+  // Comisiones bancarias de un gasto o de un pago de por pagar: salen de la entidad y cuentan como
+  // gasto («Comisiones») en la fecha de la operación.
+  const bankFees = (empty ? [] : raw.fees || []).map((f) => {
+    const debt = f.payment_id
+      ? moves.find((m) => (m.pays || []).some((p) => p.id === f.payment_id))
+      : null;
+    const src = debt || (f.transaction_id ? moves.find((m) => m.id === f.transaction_id) : null);
+    // Orden: la comisión va justo después de su operación en la lista (del más reciente al más antiguo),
+    // así que lleva la hora de su gasto o pago menos una fracción
+    const pay = f.payment_id && debt ? (debt.pays || []).find((p) => p.id === f.payment_id) : null;
+    const baseTs = pay ? pay.ts : src ? src.ts : (f.ts || 0) + 0.5;
+    return {
+      id: f.id,
+      key: "f" + f.id,
+      ent: f.entity_id,
+      date: f.date,
+      d: daysAgo(f.date),
+      ts: baseTs - 0.5,
+      method: f.method,
+      amount: f.amount,
+      ccy: CCY_FROM_API[f.currency] || "bcv",
+      usd: f.amount_usd || 0,
+      val: mkVal(f.amount_usd, f.amount_ves, f.amount_binance),
+      txId: f.transaction_id || null,
+      payId: f.payment_id || null,
+      src, // movimiento o deuda de origen
+      isPay: !!f.payment_id,
+    };
+  });
+
+  // Ajustes de saldo: corrigen el saldo de una entidad (no son ingreso ni gasto). Los valores van
+  // con signo: + suma, - resta. `native` es el monto en la moneda de la entidad.
+  const adjustments = (empty ? [] : raw.adjustments || []).map((a) => {
+    const sg = (a.amount_usd || a.amount) < 0 ? -1 : 1;
+    const v = mkVal(
+      Math.abs(a.amount_usd),
+      Math.abs(a.amount_ves),
+      Math.abs(a.amount_binance),
+    );
+    return {
+      id: a.id,
+      ent: a.entity_id,
+      date: a.date,
+      d: daysAgo(a.date),
+      ts: a.ts || 0,
+      usd: sg * v.usd,
+      val: { usd: sg * v.usd, bcv: sg * v.bcv, bin: sg * v.bin },
+      native: a.amount,
+      note: a.note || "",
+    };
+  });
+  const adjustmentById = {};
+  adjustments.forEach((a) => (adjustmentById[a.id] = a));
+  // ¿La entidad ya tiene movimientos (de cualquier tipo)? Si no, aún se puede corregir su saldo inicial
+  const entUsed = (id) =>
+    moves.some((m) => m.ent === id || (m.pays || []).some((q) => q.ent === id)) ||
+    transfers.some((t) => t.from === id || t.to === id) ||
+    adjustments.some((a) => a.ent === id);
+
   /* ---------- deudas: pendiente en la moneda de la deuda, valuado con la tasa de hoy ---------- */
   const isLive = (m) => !(isDebtType(m.type) && m.cash === false);
   const tolOf = (m) => (m.ccy === "bin" ? 0.005 : 0.01);
@@ -274,15 +345,15 @@ export function buildModel(raw, ratesOverride, profile) {
   };
   const totalOf = (m) => curUsd(m, totalNative(m));
 
-  // Calendario de cuotas: el monto se reparte en partes iguales (la última absorbe el redondeo)
-  // y los abonos las van cubriendo en orden. El vencimiento de la deuda pasa a ser el de la
+  // Calendario de cuotas: el monto (menos la inicial, si hay) se reparte en partes iguales (la última
+  // absorbe el redondeo) y los abonos —descontada la inicial— las van cubriendo en orden. El vencimiento de la deuda pasa a ser el de la
   // próxima cuota sin pagar (así listas, alertas y «vencida» funcionan igual que sin cuotas).
   moves.forEach((m) => {
     if (!m.inst || !m.dueBase) return;
     const dec = m.ccy === "bin" ? 1000 : 100;
-    const total = totalNative(m);
+    const total = Math.max(0, totalNative(m) - m.down);
     const each = Math.floor((total / m.inst) * dec) / dec;
-    let left = paidNative(m);
+    let left = Math.max(0, paidNative(m) - m.down);
     m.sched = Array.from({ length: m.inst }, (_, i) => {
       const amt =
         i === m.inst - 1
@@ -331,6 +402,12 @@ export function buildModel(raw, ratesOverride, profile) {
       if (t.from === e.id) b -= nat(t.val, e) + nat(t.feeVal, e);
       if (t.to === e.id) b += nat(t.val, e);
     });
+    bankFees.forEach((f) => {
+      if (f.ent === e.id) b -= nat(f.val, e);
+    });
+    adjustments.forEach((a) => {
+      if (a.ent === e.id) b += nat(a.val, e);
+    });
     return b;
   };
   // Saldo con valores en USD guardados (solo respaldo si falta la tasa BCV)
@@ -346,6 +423,12 @@ export function buildModel(raw, ratesOverride, profile) {
     transfers.forEach((t) => {
       if (t.from === e.id) b -= t.usd + t.fee;
       if (t.to === e.id) b += t.usd;
+    });
+    bankFees.forEach((f) => {
+      if (f.ent === e.id) b -= f.usd;
+    });
+    adjustments.forEach((a) => {
+      if (a.ent === e.id) b += a.usd;
     });
     return b;
   };
@@ -365,6 +448,47 @@ export function buildModel(raw, ratesOverride, profile) {
   const sumIn = (list, t, c) =>
     list.filter((m) => m.type === t).reduce((a, m) => a + m.val[c], 0);
   const sum = (list, t) => sumIn(list, t, "usd");
+  // Abonos de deudas a crédito (no se entregó/recibió dinero al registrarlas): cada abono es un
+  // gasto (por pagar) o un ingreso (por cobrar) en la fecha del abono, con la categoría de la deuda
+  // y el valor del día. Los préstamos con dinero (cash) no: devolverlos no es gasto ni ingreso.
+  const payFlows = [];
+  moves.forEach((m) => {
+    if (!isDebtType(m.type) || m.cash !== false) return;
+    (m.pays || []).forEach((p) =>
+      payFlows.push({
+        id: "pf" + p.id,
+        type: m.type === "pagar" ? "gasto" : "ingreso",
+        date: p.date,
+        d: p.d,
+        ts: p.ts,
+        val: p.val,
+        usd: p.usd,
+        ccy: p.ccy,
+        cat: m.cat,
+        title: (m.type === "pagar" ? "Pago · " : "Cobro · ") + (m.person || m.title),
+        pay: p,
+        debt: m,
+      }),
+    );
+  });
+  // Las comisiones bancarias cuentan como gasto (categoría «Comisiones»)
+  bankFees.forEach((f) =>
+    payFlows.push({
+      id: f.key,
+      type: "gasto",
+      date: f.date,
+      d: f.d,
+      ts: f.ts,
+      val: f.val,
+      usd: f.usd,
+      ccy: f.ccy,
+      cat: FEE_CAT,
+      title: "Comisión · " + (f.src ? f.src.person || f.src.title : "banco"),
+      fee: f,
+    }),
+  );
+  const payFlowsIn = (from, to) =>
+    payFlows.filter((f) => f.date >= from && f.date <= to);
   // Balance del historial (valores del día): suma de las entidades incluidas en Mi saldo
   const histBalance = (c) =>
     included.reduce((total, e) => {
@@ -380,6 +504,12 @@ export function buildModel(raw, ratesOverride, profile) {
       transfers.forEach((t) => {
         if (t.from === e.id) b -= t.val[c] + t.feeVal[c];
         if (t.to === e.id) b += t.val[c];
+      });
+      bankFees.forEach((f) => {
+        if (f.ent === e.id) b -= f.val[c];
+      });
+      adjustments.forEach((a) => {
+        if (a.ent === e.id) b += a.val[c];
       });
       return total + b;
     }, 0);
@@ -414,7 +544,7 @@ export function buildModel(raw, ratesOverride, profile) {
   const trail = {};
   {
     const run = {};
-    ents.forEach((e) => (run[e.id] = { n: e.initNative, s: e.init }));
+    allEnts.forEach((e) => (run[e.id] = { n: e.initNative, s: e.init }));
     const usdOf = (e) => {
       const r = run[e.id];
       if (e.ccy === "usd") return r.n;
@@ -455,9 +585,27 @@ export function buildModel(raw, ratesOverride, profile) {
           });
       }),
     );
+    bankFees.forEach((f) => {
+      const fe = entById[f.ent];
+      if (fe)
+        evs.push({ key: f.key, d: f.d, ts: f.ts, e: fe, sg: -1, val: f.val, usd: f.usd });
+    });
     transfers.forEach((t) =>
       evs.push({ key: "t" + t.id, d: t.d, ts: t.ts, t }),
     );
+    adjustments.forEach((a) => {
+      const ae = entById[a.ent];
+      if (ae)
+        evs.push({
+          key: "a" + a.id,
+          d: a.d,
+          ts: a.ts,
+          e: ae,
+          sg: 1, // el valor del ajuste ya lleva su signo
+          val: a.val,
+          usd: a.usd,
+        });
+    });
     // Del más antiguo al más reciente: el inverso exacto del orden de la lista
     evs.sort(byRecent).reverse();
     evs.forEach((ev) => {
@@ -503,9 +651,16 @@ export function buildModel(raw, ratesOverride, profile) {
     moveById,
     planned,
     ents,
+    openEnts,
     entById,
+    allEnts,
+    archivedEnts,
     entName,
     transfers,
+    bankFees,
+    adjustments,
+    adjustmentById,
+    entUsed,
     trail,
     paidOf,
     pendOf,
@@ -523,6 +678,8 @@ export function buildModel(raw, ratesOverride, profile) {
     isLow,
     sum,
     sumIn,
+    payFlows,
+    payFlowsIn,
     flows,
     dueText,
   };
@@ -613,6 +770,41 @@ export function abonoRow(model, m, p, dv) {
   };
 }
 
+/** Categoría de las comisiones bancarias (aparece en las estadísticas como un gasto más). */
+export const FEE_CAT = {
+  id: "fees",
+  code: "fees",
+  name: "Comisiones",
+  type: "gasto",
+  icon: "bank",
+  active: true,
+  own: false,
+  hidden: false,
+};
+export const FEE_METHOD = {
+  pago_movil: "Pago móvil",
+  transferencia: "Transferencia",
+  movimiento: "Por movimiento",
+  otro: "Otro",
+};
+
+/** Comisión bancaria mostrada como movimiento (gasto). */
+export function feeRow(model, f, dv) {
+  return {
+    key: f.key,
+    title: "Comisión · " + (f.src ? f.src.person || f.src.title : "banco"),
+    icon: "bank",
+    tone: "gasto",
+    sub: (FEE_METHOD[f.method] || "Comisión") + " · " + model.entName(f.ent),
+    date: dlabel(f.date),
+    amount: "-" + dv(f.val),
+    line2: "Comisión",
+    nav: f.src
+      ? { name: f.isPay ? "DebtDetail" : "MovementDetail", params: { id: f.src.id } }
+      : { name: "Entities" },
+  };
+}
+
 /** Saldo inicial de una entidad, mostrado como movimiento (no cuenta como ingreso en estadísticas). */
 export function initialRow(model, e, dv) {
   return {
@@ -630,7 +822,7 @@ export function initialRow(model, e, dv) {
 
 /** Entidades con saldo inicial > 0 y fecha conocida. */
 export const withInitial = (model) =>
-  model.ents.filter((e) => e.init > 0.005 && e.created);
+  model.allEnts.filter((e) => e.init > 0.005 && e.created);
 
 const addVal2 = (a, b) => ({
   usd: a.usd + b.usd,
@@ -654,6 +846,23 @@ export function transferRow(model, t, dv, ref) {
   };
 }
 
+/** Ajuste de saldo mostrado como movimiento (corrige el saldo; no cuenta como ingreso ni gasto). */
+export function adjustmentRow(model, a, dv) {
+  const pos = a.usd >= 0;
+  const abs = { usd: Math.abs(a.val.usd), bcv: Math.abs(a.val.bcv), bin: Math.abs(a.val.bin) };
+  return {
+    key: "a" + a.id,
+    title: "Ajuste de saldo",
+    icon: "swap",
+    tone: "neutral",
+    sub: model.entName(a.ent) + (a.note ? " · " + a.note : ""),
+    date: dlabel(a.date),
+    amount: (pos ? "+" : "-") + dv(abs),
+    line2: "Corrección de saldo",
+    nav: { name: "AdjustBalance", params: { adjId: a.id } },
+  };
+}
+
 /** Del más reciente al más antiguo: por fecha y, en el mismo día, por hora de registro. */
 export const byRecent = (a, b) => a.d - b.d || (b.ts || 0) - (a.ts || 0);
 
@@ -668,6 +877,7 @@ export function feed(
   dv,
   range,
   saldoMode = "both",
+  extraPays = [],
 ) {
   const inRange = (date) =>
     !range ||
@@ -681,7 +891,16 @@ export function feed(
         out.push({ d: p.d, ts: p.ts, k: p.id, r: abonoRow(model, m, p, dv) });
     }),
   );
+  // Abonos de deudas a crédito que cuentan como gasto/ingreso (para los filtros Gastos e Ingresos)
+  extraPays.forEach((f) => {
+    if (!inRange(f.date)) return;
+    if (f.fee) out.push({ d: f.d, ts: f.ts, k: f.fee.key, r: feeRow(model, f.fee, dv) });
+    else out.push({ d: f.pay.d, ts: f.pay.ts, k: f.pay.id, r: abonoRow(model, f.debt, f.pay, dv) });
+  });
   if (withTransfers) {
+    model.bankFees.forEach((f) => {
+      if (inRange(f.date)) out.push({ d: f.d, ts: f.ts, k: f.key, r: feeRow(model, f, dv) });
+    });
     model.transfers.forEach((t) => {
       if (inRange(t.date))
         out.push({ d: t.d, ts: t.ts, k: t.id, r: transferRow(model, t, dv) });
@@ -694,6 +913,10 @@ export function feed(
           k: "i" + e.id,
           r: initialRow(model, e, dv),
         });
+    });
+    model.adjustments.forEach((a) => {
+      if (inRange(a.date))
+        out.push({ d: a.d, ts: a.ts, k: "a" + a.id, r: adjustmentRow(model, a, dv) });
     });
   }
   return out.sort(byRecent).map((o) => ({
@@ -734,6 +957,9 @@ export function ledgerOf(model, entId, dv, range) {
       if (q.ent === entId) add(q.d, q.date, abonoRow(model, m, q, dv), q.ts);
     });
   });
+  model.bankFees.forEach((f) => {
+    if (f.ent === entId) add(f.d, f.date, feeRow(model, f, dv), f.ts);
+  });
   model.transfers.forEach((t) => {
     if (t.from === entId || t.to === entId)
       add(t.d, t.date, transferRow(model, t, dv, entId), t.ts);
@@ -741,6 +967,9 @@ export function ledgerOf(model, entId, dv, range) {
   withInitial(model)
     .filter((e) => e.id === entId)
     .forEach((e) => add(e.d, e.created, initialRow(model, e, dv), e.ts));
+  model.adjustments.forEach((a) => {
+    if (a.ent === entId) add(a.d, a.date, adjustmentRow(model, a, dv), a.ts);
+  });
   return out.sort(byRecent).map((o) => o.r);
 }
 
@@ -777,7 +1006,7 @@ export function pillOf(n, over) {
 }
 
 /**
- * Ítems comprados (gastos) agrupados por nombre, del que más se compra al que menos: por número de
+ * Ítems comprados (gastos y compras a crédito por pagar) agrupados por nombre, del que más se compra al que menos: por número de
  * compras, luego por cantidad total y luego por monto (tengan monto o no).
  * El nombre se compara sin mayúsculas, tildes ni plural: «Jamón», «jamon» y «jamones» son el
  * mismo ítem. Se muestra la forma que el usuario escribió más veces (si empatan, la más reciente).
@@ -787,7 +1016,8 @@ export function pillOf(n, over) {
 export function itemAgg(list, disp) {
   const agg = {};
   list
-    .filter((m) => m.type === "gasto")
+    // Una compra a crédito («Por pagar» sin dinero recibido, p. ej. a cuotas) cuenta en su fecha y por su monto completo
+    .filter((m) => m.type === "gasto" || (m.type === "pagar" && m.cash === false))
     .forEach((m) =>
       m.items.forEach((it) => {
         const label = it.name.trim();
@@ -829,7 +1059,25 @@ export function itemAgg(list, disp) {
           (a[1].last < b[1].last ? 1 : -1),
       )[0][0];
       const { forms, ...rest } = g;
-      return { ...rest, name: best };
+      // Las compras sin monto se estiman con el último precio por unidad del ítem (la compra más
+      // reciente con monto: monto ÷ cantidad) y se marcan como estimadas. `amt` es solo lo
+      // registrado; `total` incluye los estimados.
+      const buys = g.buys.slice().sort((a, b) => byRecent(a.m, b.m));
+      const lastPriced = buys.find((b) => b.amt > 0);
+      const lastUnit = lastPriced ? lastPriced.amt / lastPriced.qty : 0;
+      const rows = buys.map((b) =>
+        b.amt > 0
+          ? { ...b, est: false }
+          : { ...b, amt: lastUnit * b.qty, est: lastUnit > 0 },
+      );
+      return {
+        ...rest,
+        name: best,
+        rows,
+        lastUnit,
+        nEst: rows.filter((r) => r.est).length,
+        total: rows.reduce((a, r) => a + r.amt, 0),
+      };
     })
-    .sort((a, b) => b.n - a.n || b.qty - a.qty || b.amt - a.amt);
+    .sort((a, b) => b.n - a.n || b.qty - a.qty || b.total - a.total);
 }
