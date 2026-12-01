@@ -1,9 +1,11 @@
 const pool = require("../config/database");
 const { getPlanState, listPlans } = require("../utils/subscription");
 const { getBcvRate } = require("../utils/bcv");
+const { getUserCtx } = require("../utils/userContext");
 const { makeLimiter } = require("../utils/throttle");
 const {
   ccyOfMethod,
+  SINGLE_MODE_METHODS,
   extendPremium,
   normalizeCode,
   mailPaymentReceived,
@@ -42,13 +44,17 @@ exports.get = async (req, res, next) => {
  */
 exports.receivers = async (req, res, next) => {
   try {
+    // Fuera de Venezuela solo se paga por Binance Pay (en USD, sin bolívares ni tasa BCV)
+    const single = (await getUserCtx(req.user.id)).mode === "single";
     const [plans, recv, bcv] = await Promise.all([
       listPlans(),
       pool.query(
         `SELECT id, method, label, details FROM payment_receivers
-         WHERE active = TRUE ORDER BY sort_order, id`,
+         WHERE active = TRUE AND (NOT $1::boolean OR method = ANY($2))
+         ORDER BY sort_order, id`,
+        [single, SINGLE_MODE_METHODS],
       ),
-      getBcvRate(),
+      single ? null : getBcvRate(),
     ]);
     res.json({
       bcv_rate: bcv ? bcv.rate : null,
@@ -85,6 +91,11 @@ exports.createPayment = async (req, res, next) => {
       [method],
     );
     if (!recv.length) throw fail(422, "Método de pago no disponible");
+    if (
+      (await getUserCtx(req.user.id)).mode === "single" &&
+      !SINGLE_MODE_METHODS.includes(method)
+    )
+      throw fail(422, "En tu país el pago de Premium es por Binance Pay");
     if (reference.length < 4 || reference.length > 80)
       throw fail(422, "Escribe la referencia del pago (entre 4 y 80 caracteres)");
     if (!(paid > 0)) throw fail(422, "Escribe el monto que pagaste");

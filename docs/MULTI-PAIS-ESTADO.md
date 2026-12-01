@@ -136,6 +136,10 @@ Otros países del Caribe (Cuba, Puerto Rico, Haití, etc.) quedan fuera por ahor
 
 **Integración:** el multi-país **no se integra a `develop` ni a `main` hasta que se hagan pruebas suficientes** (ver sección 4). Mientras tanto las demás mejoras siguen yendo a `develop` y `main`, y se sincronizan hacia la rama de integración.
 
+**Comisiones por entidad (decisión del 1 de diciembre de 2026):** Venezuela mantiene «Pago móvil» y «Transferencia» (bancos), «Por movimiento» (demás entidades) y «Otro», con los topes del BCV. Los otros 23 países usan un solo método, «Por movimiento», para todos los tipos de entidad; la API rechaza (422) cualquier otro método en modo `single`.
+
+**Cobro de Premium (decisión del 1 de diciembre de 2026):** fuera de Venezuela solo se cobra por **Binance Pay**, en USD (precio de los planes en dólares, sin bolívares ni tasa BCV). Venezuela conserva todos los métodos (Pago móvil, Zinli, PayPal, Binance Pay…). La API (`/subscription/receivers` y `/subscription/payments`) filtra por modo. Para que funcione hay que cargar en /admin > Datos de cobro un dato con método `binance_pay` (el Binance Pay ID). Prueba: `npm run test:cobro`.
+
 **Otras decisiones vigentes:**
 
 - Argentina con el uso cotidiano del dólar queda como limitación conocida (se evaluaría renombrar `amount_usd` a `amount_base`). Lo mismo aplica a otros países con uso habitual del dólar (Bolivia, Uruguay, Perú, etc.).
