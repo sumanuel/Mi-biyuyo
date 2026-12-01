@@ -62,8 +62,15 @@ export default function SubscribeScreen({ navigation }) {
   const ves = recv?.currency === "VES";
   // Lo que se debe pagar con ese método: bolívares (tasa BCV del servidor) o USD
   const expected = plan ? (ves ? plan.amount_ves : plan.price_usd) : null;
+  // El precio de Premium es siempre en dólares reales: en un país de una moneda "usd" es la moneda local
   const expectedTxt =
-    expected == null ? null : ves ? fx.money("bcv", expected) : fx.money("usd", expected);
+    expected == null
+      ? null
+      : ves
+        ? fx.money("bcv", expected)
+        : fx.single
+          ? "USD " + expected.toFixed(2)
+          : fx.money("usd", expected);
 
   // El monto pagado parte del que corresponde, y se reajusta al cambiar plan o método
   useEffect(() => {

@@ -34,7 +34,7 @@ export const LEGAL_SECTIONS = [
   {
     title: "4. Cómo se paga",
     body: [
-      "El pago es manual: eliges un plan y un método (Pago móvil, Zinli o PayPal), haces el pago con los datos que te mostramos en la app y nos informas la referencia con «Ya pagué». No hay cobros automáticos ni renovación automática: tú decides cuándo renovar.",
+      "El pago es manual: eliges un plan y un método (en Venezuela Pago móvil, Zinli, PayPal o Binance Pay; en los demás países Binance Pay), haces el pago con los datos que te mostramos en la app y nos informas la referencia con «Ya pagué». No hay cobros automáticos ni renovación automática: tú decides cuándo renovar.",
       "Los precios están en dólares (USD). Si pagas por Pago móvil, el monto en bolívares se calcula con la tasa BCV oficial del momento y se te muestra exacto antes de pagar.",
       "Revisamos cada pago a mano. Cuando lo aprobamos, Premium se activa y te avisamos. Si no podemos aprobarlo, verás el motivo en Mi plan y por correo.",
       "Un plan mensual dura 30 días y uno anual 365. Si ya tienes Premium y pagas de nuevo, los días se suman a los que te quedaban.",
