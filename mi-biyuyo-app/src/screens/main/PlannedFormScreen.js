@@ -22,8 +22,8 @@ import { qtyText } from "../../utils/text";
 import {
   CCY_KEYS,
   CCY_LABEL,
-  CCY_PREFIX,
   CCY_TO_API,
+  ccyPrefix,
   addDays,
   fmtIn,
   parseNum,
@@ -217,13 +217,13 @@ export default function PlannedFormScreen({ navigation, route }) {
               color: colors.textSecondary,
             }}
           >
-            {CCY_PREFIX[ccy]}
+            {ccyPrefix(ccy)}
           </Txt>
           <Input
             value={amount}
             onChangeText={setAmount}
             keyboardType="decimal-pad"
-            placeholder="0,00"
+            placeholder={fmtIn(0)}
             accessibilityLabel="Monto estimado"
             {...chain(1)}
             style={{ ...field, flex: 1, minWidth: 0, textAlign: "right" }}
@@ -336,7 +336,7 @@ export default function PlannedFormScreen({ navigation, route }) {
                     )
                   }
                   keyboardType="decimal-pad"
-                  placeholder="0,00"
+                  placeholder={fmtIn(0)}
                   accessibilityLabel={`Monto de ${it.name}`}
                   style={{
                     ...field,

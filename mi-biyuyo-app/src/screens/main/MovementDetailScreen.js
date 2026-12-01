@@ -155,7 +155,7 @@ export default function MovementDetailScreen({ navigation, route }) {
 
       <OnlyMulti>
         <Card pad={14}>
-          <ConvRows title="MONTO EN LAS 3 MONEDAS" rows={rows} />
+          <ConvRows title="MONTO EN LAS 3 MONEDAS" rows={rows} collapsible />
         </Card>
       </OnlyMulti>
 

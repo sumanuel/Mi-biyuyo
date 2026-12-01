@@ -15,9 +15,10 @@ import {
   Empty,
   Button,
 } from "../../components/ui";
-import DateRangeFilter from "../../components/DateRangeFilter";
+import PeriodBar from "../../components/PeriodBar";
+import { usePeriod } from "../../contexts/PeriodContext";
 import { META, byRecent, feed } from "../../utils/ledger";
-import { fullDate, last30Range } from "../../utils/money";
+import { fullDate } from "../../utils/money";
 import { itemKey, textHas } from "../../utils/text";
 import { go } from "../../navigation/helpers";
 
@@ -36,24 +37,18 @@ export default function HistoryScreen({ navigation, route }) {
   const [filter, setFilter] = useState("all");
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(PAGE);
-  const [from, setFrom] = useState(last30Range().from);
-  const [to, setTo] = useState(last30Range().to);
+  const {
+    period: { from, to },
+  } = usePeriod();
+  useEffect(() => setLimit(PAGE), [from, to]);
 
-  const setRange = (f, t) => {
-    setFrom(f);
-    setTo(t);
-    setLimit(PAGE);
-  };
-
-  // Desde el resumen de Inicio: tipo y rango ya elegidos
+  // Desde el resumen de Inicio: tipo ya elegido (el período es el global)
   useEffect(() => {
     const p = route.params;
     if (!p?.filter) return;
     setFilter(p.filter);
     setQ("");
     setLimit(PAGE);
-    setFrom(p.from || last30Range().from);
-    setTo(p.to || last30Range().to);
   }, [route.params?.filter, route.params?.ts]);
 
   // La búsqueda ignora tildes y mayúsculas; los ítems además ignoran el plural («jamones» encuentra «Jamón»)
@@ -69,14 +64,29 @@ export default function HistoryScreen({ navigation, route }) {
     .filter((m) => m.date >= from && m.date <= to)
     .filter(matchQ);
   // Historial: valores del día de cada movimiento, en la moneda elegida
-  const flInc = model.sumIn(fl, "ingreso", disp);
-  const flExp = model.sumIn(fl, "gasto", disp);
+  // Abonos de deudas a crédito que cuentan como ingreso/gasto en este filtro
+  const extra = model
+    .payFlowsIn(from, to)
+    .filter((f) => filter === "all" || f.type === filter)
+    .filter((f) => ["all", "ingreso", "gasto"].includes(filter))
+    .filter(
+      (f) =>
+        !q.trim() ||
+        textHas(
+          [f.debt?.title || f.title, f.cat.name, f.debt?.person || ""].join(" "),
+          q,
+        ),
+    );
+  const flInc = model.sumIn(fl.concat(extra), "ingreso", disp);
+  const flExp = model.sumIn(fl.concat(extra), "gasto", disp);
   const label =
     filter === "all"
       ? "Balance del período"
       : "Total " + META[filter].plural.toLowerCase();
   const histVal =
-    filter === "all" ? flInc - flExp : fl.reduce((a, m) => a + m.val[disp], 0);
+    filter === "all"
+      ? flInc - flExp
+      : fl.concat(extra).reduce((a, m) => a + m.val[disp], 0);
   const money = (n) => model.fx.money(disp, n);
   const all = feed(
     model,
@@ -85,6 +95,7 @@ export default function HistoryScreen({ navigation, route }) {
     dv,
     { from, to },
     saldoMode,
+    filter === "all" ? [] : extra,
   );
   const rows = all.slice(0, limit);
 
@@ -106,7 +117,7 @@ export default function HistoryScreen({ navigation, route }) {
           fontSize: 15,
         }}
       />
-      <DateRangeFilter last30 from={from} to={to} onChange={setRange} />
+      <PeriodBar />
       <DispTabs height={40} />
       <ChipRow scroll>
         {FILTERS.map(([k, l]) => (

@@ -1,3 +1,5 @@
+import { usePlan } from "../../hooks/usePlan";
+import { LockedBlock, PremiumPill } from "../../components/PremiumLock";
 import React, { useEffect, useState } from "react";
 import { View, TouchableOpacity } from "react-native";
 import { useTheme } from "../../contexts/ThemeContext";
@@ -20,14 +22,13 @@ import {
   compact,
   dayMonth,
   daysBetween,
-  endOfMonth,
   fullDate,
   grp,
   nTxt,
   parseDate,
-  startOfMonth,
 } from "../../utils/money";
-import DateRangeFilter from "../../components/DateRangeFilter";
+import PeriodBar from "../../components/PeriodBar";
+import { usePeriod } from "../../contexts/PeriodContext";
 import { itemAgg } from "../../utils/ledger";
 import { qtyText } from "../../utils/text";
 import { go } from "../../navigation/helpers";
@@ -38,25 +39,29 @@ const CHART_H = 120;
 export default function StatsScreen({ navigation }) {
   const { colors } = useTheme();
   const { model, disp, dv } = useData();
+  const { can } = usePlan();
+  const full = can("full_stats"); // Gratis: solo Balance, Ahorro/Brecha y Distribución del saldo
   const { fx } = model;
-  // Período elegido con calendarios (por defecto, el mes en curso)
-  const monthStart = startOfMonth();
-  const monthEnd = endOfMonth();
-  const [from, setFrom] = useState(monthStart);
-  const [to, setTo] = useState(monthEnd);
+  // Período global de la app (botón «Filtros»)
+  const {
+    period: { from, to },
+  } = usePeriod();
   const [sel, setSel] = useState(null);
   const { markStatsVisited } = useGuide();
+  useEffect(() => setSel(null), [from, to]); // la barra tocada era del período anterior
   useEffect(() => {
     markStatsVisited(); // paso 5 de la guía de primeros pasos
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const list = model.moves.filter((m) => m.date >= from && m.date <= to);
+  // Ingresos y gastos del período: incluye los abonos de deudas a crédito (cuentan al pagarse)
+  const flow = list.concat(model.payFlowsIn(from, to));
   const days = daysBetween(from, to) + 1;
   // Estadísticas: valor del día de cada movimiento, en la moneda elegida
   const dd = (n) => fx.money(disp, n);
-  const inc = model.sumIn(list, "ingreso", disp);
-  const exp = model.sumIn(list, "gasto", disp);
+  const inc = model.sumIn(flow, "ingreso", disp);
+  const exp = model.sumIn(flow, "gasto", disp);
   const net = inc - exp;
   const saving = inc > 0 ? Math.round(((inc - exp) / inc) * 100) : 0;
   const gap = fx.rate > 0 ? (fx.rateB / fx.rate - 1) * 100 : 0;
@@ -65,7 +70,7 @@ export default function StatsScreen({ navigation }) {
   const nb = days <= 7 ? days : 6;
   const size = days / nb;
   const acc = Array.from({ length: nb }, () => ({ i: 0, e: 0 }));
-  list.forEach((m) => {
+  flow.forEach((m) => {
     if (m.type !== "ingreso" && m.type !== "gasto") return;
     const idx = Math.min(nb - 1, Math.floor(daysBetween(from, m.date) / size));
     if (idx < 0) return;
@@ -96,7 +101,7 @@ export default function StatsScreen({ navigation }) {
   /* ---- rankings ---- */
   const rank = (t, top) => {
     const g = {};
-    list
+    flow
       .filter((m) => m.type === t)
       .forEach((m) => {
         const key = m.cat.id ?? "x";
@@ -128,7 +133,7 @@ export default function StatsScreen({ navigation }) {
   const itemsTop = aggArr.slice(0, 3).map((x) => ({
     name: x.name,
     meta: nTxt(x.n, "compra") + " · Cantidad total: " + qtyText(x.qty),
-    val: x.amt > 0 ? dd(x.amt) : "Sin monto",
+    val: x.total > 0 ? (x.nEst ? "≈ " : "") + dd(x.total) : "Sin monto",
     w: Math.max(4, Math.round((x.n / aggMax) * 100)),
   }));
 
@@ -242,18 +247,10 @@ export default function StatsScreen({ navigation }) {
   return (
     <Screen pull>
       <H1>Estadísticas</H1>
-      <DateRangeFilter
-        from={from}
-        to={to}
-        onChange={(f, t) => {
-          setFrom(f);
-          setTo(t);
-          setSel(null);
-        }}
-      />
+      <PeriodBar />
       <DispTabs height={40} />
 
-      {list.length === 0 ? (
+      {flow.length === 0 ? (
         <View
           style={{
             padding: 12,
@@ -353,6 +350,7 @@ export default function StatsScreen({ navigation }) {
         </OnlyMulti>
       </View>
 
+      {full ? (
       <Card style={{ gap: 12 }}>
         <View
           style={{
@@ -485,7 +483,9 @@ export default function StatsScreen({ navigation }) {
           ))}
         </View>
       </Card>
+      ) : null}
 
+      {full ? (
       <Card style={{ gap: 14 }}>
         {title("Gastos por categoría")}
         <Txt
@@ -501,7 +501,9 @@ export default function StatsScreen({ navigation }) {
         </Txt>
         {bars(topExp, colors.gasto, colors.chartExpense, true, "gasto")}
       </Card>
+      ) : null}
 
+      {full ? (
       <Card style={{ gap: 14 }}>
         {title("Ingresos por fuente")}
         {topInc.length === 0 ? (
@@ -511,7 +513,9 @@ export default function StatsScreen({ navigation }) {
         ) : null}
         {bars(topInc, colors.ingreso, colors.chartIncome, true, "ingreso")}
       </Card>
+      ) : null}
 
+      {full ? (
       <Card style={{ gap: 12 }}>
         {title("Ítems más comprados")}
         <Txt
@@ -522,8 +526,9 @@ export default function StatsScreen({ navigation }) {
             marginTop: -6,
           }}
         >
-          Del que más compras al que menos. El monto suma solo los ítems con
-          monto asignado. Toca uno para ver las fechas en que lo compraste.
+          Del que más compras al que menos. Las compras sin monto se estiman
+          con el último precio por unidad (≈). Toca uno para ver las fechas en
+          que lo compraste.
         </Txt>
         {itemsTop.map((r) => (
           <TouchableOpacity
@@ -569,6 +574,14 @@ export default function StatsScreen({ navigation }) {
           </Txt>
         ) : null}
       </Card>
+      ) : null}
+
+      {!full ? (
+        <LockedBlock
+          feature="full_stats"
+          text="Flujo del período, gastos por categoría, ingresos por fuente, ítems más comprados y por cobrar y por pagar son del plan Premium."
+        />
+      ) : null}
 
       <View style={{ gap: 2, marginTop: 6 }}>
         <Txt style={{ fontSize: 16, fontWeight: "800" }}>Situación actual</Txt>
@@ -587,6 +600,7 @@ export default function StatsScreen({ navigation }) {
         ) : null}
       </Card>
 
+      {full ? (
       <Card style={{ gap: 12 }}>
         {title("Por cobrar y por pagar")}
         <View style={{ flexDirection: "row", gap: 10 }}>
@@ -649,6 +663,7 @@ export default function StatsScreen({ navigation }) {
           </Txt>
         </View>
       </Card>
+      ) : null}
     </Screen>
   );
 }

@@ -2,6 +2,8 @@ const pool = require("../config/database");
 const { spawnNextRecurrence } = require("../utils/recurrence");
 const { convertFor, factorOf } = require("../utils/currencyConverter");
 const { getUserCtx } = require("../utils/userContext");
+const { requireFeature } = require("../utils/subscription");
+const { cleanFee, insertFee, fail } = require("../utils/bankFees");
 
 exports.list = async (req, res, next) => {
   try {
@@ -26,6 +28,7 @@ exports.list = async (req, res, next) => {
 
 exports.create = async (req, res, next) => {
   try {
+    await requireFeature(req.user.id, "debts");
     const { id: transactionId } = req.params;
     const { amount, currency, date, notes, entity_id } = req.body;
     if (!amount || !currency)
@@ -37,6 +40,7 @@ exports.create = async (req, res, next) => {
     // cada abono descuenta su valor del día (guardado al registrarse) convertido a esa moneda.
     const { rows: txRows } = await pool.query(
       `SELECT t.id, t.amount, t.currency,
+              (SELECT c.type FROM categories c WHERE c.id = t.category_id) AS category_type,
               COALESCE((SELECT SUM(CASE t.currency
                           WHEN 'USD' THEN p.amount_usd
                           WHEN 'VES' THEN p.amount_ves
@@ -58,12 +62,26 @@ exports.create = async (req, res, next) => {
     }
 
     const ctx = await getUserCtx(req.user.id);
+    // Comisión bancaria (solo pagos de por pagar): sale de la entidad del pago. Premium.
+    const fee = cleanFee(req.body.fee, ctx.mode);
+    let feeEntity = null;
+    if (fee) {
+      if (txRows[0].category_type !== "debt")
+        throw fail(422, "La comisión solo aplica a los pagos de por pagar");
+      if (!entity_id) throw fail(422, "Elige la entidad para registrar la comisión");
+      await requireFeature(req.user.id, "fees");
+      const { rows: en } = await pool.query(
+        `SELECT id, currency FROM entities WHERE id = $1 AND user_id = $2`,
+        [entity_id, req.user.id],
+      );
+      feeEntity = en[0];
+    }
+
+    const rates = ctx.rates;
     const converted = convertFor(amount, currency, ctx);
-    const col = {
-      USD: "amount_usd",
-      VES: "amount_ves",
-      BINANCE: "amount_binance",
-    }[txRows[0].currency];
+    const col = { USD: "amount_usd", VES: "amount_ves", BINANCE: "amount_binance" }[
+      txRows[0].currency
+    ];
     const pending = parseFloat(txRows[0].amount) - parseFloat(txRows[0].paid);
     const payNative = converted[col];
     const tol = txRows[0].currency === "BINANCE" ? 0.005 : 0.01;
@@ -89,6 +107,16 @@ exports.create = async (req, res, next) => {
         ctx.mode === "single" ? 1 : factorOf(currency, ctx.rates),
       ],
     );
+
+    if (fee)
+      await insertFee(pool, {
+        userId: req.user.id,
+        entity: feeEntity,
+        paymentId: rows[0].id,
+        fee,
+        date: rows[0].date,
+        rates,
+      });
 
     let next = null;
     if (pending - payNative <= tol) {

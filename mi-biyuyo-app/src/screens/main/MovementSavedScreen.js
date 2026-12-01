@@ -100,7 +100,12 @@ export default function MovementSavedScreen({ navigation, route }) {
       </View>
       <OnlyMulti>
         <Card style={{ alignSelf: "stretch" }} pad={14}>
-          <ConvRows title="MONTO EN LAS 3 MONEDAS" rows={rows} tint={tint} />
+          <ConvRows
+            title="MONTO EN LAS 3 MONEDAS"
+            rows={rows}
+            tint={tint}
+            collapsible
+          />
         </Card>
       </OnlyMulti>
       <View

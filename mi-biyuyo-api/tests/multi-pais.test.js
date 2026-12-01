@@ -141,6 +141,23 @@ async function runSingle() {
   check("/ledger: sin tasas", l.status === 200 && l.data.rates.usd_to_ves === 0 && l.data.rates.binance_to_ves === 0, l.data.rates);
   check("/ledger: ítems con cantidad (y 1 por defecto)", mercado && mercado.items.find((x) => x.name === "Arroz")?.quantity === 3 && mercado.items.find((x) => x.name === "Leche")?.quantity === 1, mercado?.items);
 
+  // Comisiones: fuera de Venezuela solo existe el método «por movimiento»
+  const rulesMov = { movimiento: { pct: 0.5, min: 500, max: 5000 } };
+  const upMov = await http("PUT", `/entities/${e1.data.id}`, t, { name: "Bancolombia", kind: "banco", currency: "usd", fee_rules: rulesMov });
+  check("reglas «por movimiento» se guardan en un banco", upMov.status === 200 && upMov.data.fee_rules?.movimiento?.min === 500, upMov.data);
+  const upPm = await http("PUT", `/entities/${e1.data.id}`, t, { name: "Bancolombia", kind: "banco", currency: "usd", fee_rules: { pago_movil: { pct: 0.3, min: 14 } } });
+  check("reglas de pago móvil en otro país → 422", upPm.status === 422, upPm.data);
+  const upTr = await http("PUT", `/entities/${e1.data.id}`, t, { name: "Bancolombia", kind: "banco", currency: "usd", fee_rules: { movimiento: { pct: 1 }, transferencia: { pct: 1 } } });
+  check("reglas con transferencia en otro país → 422", upTr.status === 422, upTr.data);
+  const gf = await http("POST", "/transactions", t, { category_id: exp, amount: 20000, currency: "USD", date: today(), entity_id: e1.data.id, fee: { method: "movimiento", amount: 500 } });
+  check("gasto con comisión «por movimiento»", gf.status === 201, gf.data);
+  const gfBad = await http("POST", "/transactions", t, { category_id: exp, amount: 20000, currency: "USD", date: today(), entity_id: e1.data.id, fee: { method: "pago_movil", amount: 500 } });
+  check("gasto con comisión de pago móvil en otro país → 422", gfBad.status === 422, gfBad.data);
+  const lf = await http("POST", "/transactions", t, { category_id: owed, amount: 30000, currency: "USD", cash: true, counterpart_name: "Ana", date: today(), entity_id: e1.data.id, fee: { method: "movimiento", amount: 500 } });
+  check("préstamo por cobrar con comisión «por movimiento»", lf.status === 201, lf.data);
+  const lg = await http("GET", "/ledger", t);
+  check("/ledger: comisiones en la moneda base, sin VES ni USDT", lg.data.fees?.length === 2 && lg.data.fees.every((f) => f.method === "movimiento" && Number(f.amount_usd) === 500 && Number(f.amount_ves) === 0 && Number(f.amount_binance) === 0), lg.data.fees);
+
   check("registro con país inexistente → 422", (await http("POST", "/auth/register", null, { name: "QA", email: `qa-xx-${RUN}@test.local`, password: "Qa123456!", country: "XX" })).status === 422);
   return u;
 }

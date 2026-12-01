@@ -1,11 +1,12 @@
 const pool = require("../config/database");
 const { SELECT: PLANNED_SELECT } = require("./plannedController");
+const { getPlanState } = require("../utils/subscription");
 
 // Devuelve todo lo necesario para calcular saldos, deudas y estadísticas en el cliente.
 exports.get = async (req, res, next) => {
   try {
     const uid = req.user.id;
-    const [cats, ents, txs, trs, rates, planned] = await Promise.all([
+    const [cats, ents, txs, trs, rates, planned, adjs, fees] = await Promise.all([
       pool.query(
         `SELECT c.id, c.code, c.name, c.type, c.icon, c.color, c.active,
                 (c.user_id IS NOT NULL) AS own,
@@ -22,8 +23,9 @@ exports.get = async (req, res, next) => {
       pool.query(
         `SELECT id, name, kind, currency, initial_usd::float AS initial_usd,
                 initial_amount::float AS initial_amount,
-                payment_type, payment_data, alert_usd::float AS alert_usd,
-                include_in_balance, to_char(created_at,'YYYY-MM-DD') AS created,
+                payment_type, payment_data, alert_usd::float AS alert_usd, fee_rules,
+                include_in_balance, (archived_at IS NOT NULL) AS archived,
+                to_char(created_at,'YYYY-MM-DD') AS created,
                 (EXTRACT(EPOCH FROM created_at) * 1000)::float AS ts
          FROM entities WHERE user_id = $1 ORDER BY COALESCE(sort_order, 1000000), id`,
         [uid],
@@ -33,7 +35,7 @@ exports.get = async (req, res, next) => {
                 t.amount_usd::float AS amount_usd, t.amount_ves::float AS amount_ves,
                 t.amount_binance::float AS amount_binance, to_char(t.date,'YYYY-MM-DD') AS date,
                 to_char(t.due_date,'YYYY-MM-DD') AS due_date, t.counterpart_name, t.notes,
-                t.entity_id, t.cash, t.status, t.receipt_name, t.installments, t.installment_days, t.recurring,
+                t.entity_id, t.cash, t.status, t.receipt_name, t.installments, t.installment_days, t.down_payment::float AS down_payment, t.recurring,
                 (EXTRACT(EPOCH FROM t.created_at) * 1000)::float AS ts,
                 (t.receipt_data IS NOT NULL) AS has_receipt,
                 COALESCE((SELECT json_agg(json_build_object(
@@ -70,13 +72,32 @@ exports.get = async (req, res, next) => {
          ORDER BY p.planned_date NULLS LAST, p.created_at DESC`,
         [uid],
       ),
+      pool.query(
+        `SELECT id, entity_id, amount::float AS amount, amount_usd::float AS amount_usd,
+                amount_ves::float AS amount_ves, amount_binance::float AS amount_binance,
+                to_char(date,'YYYY-MM-DD') AS date, note,
+                (EXTRACT(EPOCH FROM created_at) * 1000)::float AS ts
+         FROM balance_adjustments WHERE user_id = $1 ORDER BY date DESC, id DESC`,
+        [uid],
+      ),
+      pool.query(
+        `SELECT id, entity_id, transaction_id, payment_id, method, amount::float AS amount, currency,
+                amount_usd::float AS amount_usd, amount_ves::float AS amount_ves,
+                amount_binance::float AS amount_binance, to_char(date,'YYYY-MM-DD') AS date,
+                (EXTRACT(EPOCH FROM created_at) * 1000)::float AS ts
+         FROM bank_fees WHERE user_id = $1 ORDER BY date DESC, id DESC`,
+        [uid],
+      ),
     ]);
     res.json({
       categories: cats.rows,
       entities: ents.rows,
       transactions: txs.rows,
       transfers: trs.rows,
+      adjustments: adjs.rows,
+      fees: fees.rows,
       planned: planned.rows,
+      subscription: await getPlanState(uid),
       rates: rates.rows[0] || { usd_to_ves: 0, binance_to_ves: 0 },
     });
   } catch (err) {

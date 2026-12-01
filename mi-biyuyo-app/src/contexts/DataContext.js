@@ -14,6 +14,8 @@ import * as ledgerService from "../services/api/ledgerService";
 import * as transactionService from "../services/api/transactionService";
 import * as categoryService from "../services/api/categoryService";
 import { buildModel } from "../utils/ledger";
+import { isPlanError, normalizePlan } from "../utils/plan";
+import { navigationRef } from "../navigation/ref";
 
 const THRESHOLD_KEY = "@mb_threshold";
 // Cada país tiene su propio umbral (50 USD no sirve para pesos); Venezuela conserva la clave original
@@ -22,6 +24,7 @@ const thresholdKey = (country) =>
 const HIDE_KEY = "@mb_hide_balance";
 const DISP_KEY = "@mb_default_disp";
 const SALDO_KEY = "@mb_saldo_mode";
+const CONV_KEY = "@mb_conv_open"; // «Equivalencias» del formulario de movimiento: abiertas (1) o cerradas (0)
 const DISP_OPTS = ["usd", "bcv", "bin"];
 const SALDO_OPTS = ["both", "ent", "tot", "none"];
 const DataContext = createContext(null);
@@ -46,6 +49,7 @@ export function DataProvider({ children }) {
   const [saldoMode, setSaldoModeState] = useState("both");
   const [threshold, setThresholdState] = useState(50);
   const [hideBalance, setHideBalance] = useState(false);
+  const [convOpen, setConvOpenState] = useState(true); // abiertas por defecto; se recuerda lo que elija el usuario
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
 
@@ -76,6 +80,16 @@ export function DataProvider({ children }) {
 
   useEffect(() => {
     AsyncStorage.getItem(HIDE_KEY).then((v) => setHideBalance(v === "1"));
+    AsyncStorage.getItem(CONV_KEY)
+      .then((v) => {
+        if (v === "0") setConvOpenState(false);
+      })
+      .catch(() => {});
+  }, []);
+
+  const setConvOpen = useCallback((open) => {
+    setConvOpenState(open);
+    AsyncStorage.setItem(CONV_KEY, open ? "1" : "0").catch(() => {});
   }, []);
 
   // Preferencias: la moneda con la que se muestran los montos al abrir la app y el saldo en los movimientos
@@ -127,6 +141,9 @@ export function DataProvider({ children }) {
     return buildModel(raw, r, profile);
   }, [raw, rates, profile]);
 
+  // Plan del usuario (Gratis / Prueba / Premium), calculado por el servidor
+  const plan = useMemo(() => normalizePlan(raw?.subscription), [raw]);
+
   // dv(número) = USD de hoy convertido con la tasa vigente (saldos, pendientes).
   // dv({usd,bcv,bin}) = valor guardado el día del movimiento, sin recalcular.
   const dv = useCallback(
@@ -150,7 +167,20 @@ export function DataProvider({ children }) {
   /* ---------- acciones (siempre refrescan el ledger) ---------- */
   const run = useCallback(
     async (fn) => {
-      const result = await fn();
+      let result;
+      try {
+        result = await fn();
+      } catch (err) {
+        // 402: la función es Premium. Se actualiza el plan y se abre «Mi plan» explicándola
+        if (isPlanError(err)) {
+          refresh();
+          if (navigationRef.isReady())
+            navigationRef.navigate("Plans", {
+              feature: err.response.data.feature,
+            });
+        }
+        throw err;
+      }
       await refresh();
       return result;
     },
@@ -191,10 +221,17 @@ export function DataProvider({ children }) {
       reorderEntities: (ids) =>
         run(() => ledgerService.reorderEntities(token, ids)),
       deleteEntity: (id) => run(() => ledgerService.deleteEntity(token, id)),
+      archiveEntity: (id, body) =>
+        run(() => ledgerService.archiveEntity(token, id, body)),
+      restoreEntity: (id) => run(() => ledgerService.restoreEntity(token, id)),
       createTransfer: (body) =>
         run(() => ledgerService.createTransfer(token, body)),
       deleteTransfer: (id) =>
         run(() => ledgerService.deleteTransfer(token, id)),
+      createAdjustment: (body) =>
+        run(() => ledgerService.createAdjustment(token, body)),
+      deleteAdjustment: (id) =>
+        run(() => ledgerService.deleteAdjustment(token, id)),
       getReceipt: (id) => ledgerService.getReceipt(token, id),
     }),
     [run, token],
@@ -204,6 +241,7 @@ export function DataProvider({ children }) {
     <DataContext.Provider
       value={{
         model,
+        plan,
         loading,
         error,
         refresh,
@@ -218,6 +256,8 @@ export function DataProvider({ children }) {
         setThreshold,
         hideBalance,
         toggleHideBalance,
+        convOpen,
+        setConvOpen,
         toast,
         showToast,
         hideToast,
