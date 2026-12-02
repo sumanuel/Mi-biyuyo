@@ -17,6 +17,7 @@ import {
   Field,
   Empty,
   OnlyMulti,
+  CcyMark,
 } from "../../components/ui";
 import DateField from "../../components/DateField";
 import {
@@ -168,15 +169,7 @@ export default function TransferScreen({ navigation, route }) {
 
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Txt
-            style={{
-              fontSize: 16,
-              fontWeight: "800",
-              color: colors.textSecondary,
-            }}
-          >
-            {ccyPrefix(ccy)}
-          </Txt>
+          <CcyMark ccy={ccy} />
           <Input
             value={amount}
             onChangeText={setAmount}
@@ -194,6 +187,7 @@ export default function TransferScreen({ navigation, route }) {
               padding: 0,
             }}
           />
+          <CcyMark ccy={ccy} after />
         </View>
         {short && num > 0 ? (
           <View

@@ -23,6 +23,7 @@ import {
   Icon,
   Empty,
   OnlyMulti,
+  CcyMark,
 } from "../../components/ui";
 import { META, dayRateTxt, isDebtType } from "../../utils/ledger";
 import {
@@ -547,15 +548,7 @@ export default function MovementFormScreen({ navigation, route }) {
 
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Txt
-            style={{
-              fontSize: 16,
-              fontWeight: "800",
-              color: colors.textSecondary,
-            }}
-          >
-            {ccyPrefix(ccy)}
-          </Txt>
+          <CcyMark ccy={ccy} />
           <Input
             value={amount}
             onChangeText={setAmount}
@@ -573,6 +566,7 @@ export default function MovementFormScreen({ navigation, route }) {
               padding: 0,
             }}
           />
+          <CcyMark ccy={ccy} after />
         </View>
         <OnlyMulti>
           <View style={{ height: 1, backgroundColor: colors.divider }} />

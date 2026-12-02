@@ -17,6 +17,7 @@ import {
   Button,
   Empty,
   OnlyMulti,
+  CcyMark,
 } from "../../components/ui";
 import {
   CCY_KEYS,
@@ -295,15 +296,7 @@ export default function PayScreen({ navigation, route }) {
 
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Txt
-            style={{
-              fontSize: 16,
-              fontWeight: "800",
-              color: colors.textSecondary,
-            }}
-          >
-            {ccyPrefix(ccy)}
-          </Txt>
+          <CcyMark ccy={ccy} />
           <Input
             value={amount}
             onChangeText={(v) => {
@@ -324,6 +317,7 @@ export default function PayScreen({ navigation, route }) {
               padding: 0,
             }}
           />
+          <CcyMark ccy={ccy} after />
         </View>
         <View style={{ flexDirection: "row", gap: 8 }}>
           {[

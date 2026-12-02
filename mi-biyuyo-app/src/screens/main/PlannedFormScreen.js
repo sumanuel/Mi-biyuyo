@@ -14,6 +14,7 @@ import {
   Button,
   Icon,
   OnlyMulti,
+  CcyMark,
 } from "../../components/ui";
 import DateField from "../../components/DateField";
 import { useFocusChain } from "../../hooks/useFocusChain";
@@ -210,15 +211,7 @@ export default function PlannedFormScreen({ navigation, route }) {
           "Opcional. Si lo dejas vacío se usa la suma de los ítems con monto.",
         )}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Txt
-            style={{
-              fontSize: 15,
-              fontWeight: "700",
-              color: colors.textSecondary,
-            }}
-          >
-            {ccyPrefix(ccy)}
-          </Txt>
+          <CcyMark ccy={ccy} size={15} weight="700" />
           <Input
             value={amount}
             onChangeText={setAmount}
@@ -228,6 +221,7 @@ export default function PlannedFormScreen({ navigation, route }) {
             {...chain(1)}
             style={{ ...field, flex: 1, minWidth: 0, textAlign: "right" }}
           />
+          <CcyMark ccy={ccy} size={15} weight="700" after />
         </View>
       </View>
 
