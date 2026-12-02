@@ -136,7 +136,7 @@ export default function AuthScreen({ initialMode = "login" }) {
   useEffect(() => {
     if (kbHeight > 0) scrollIntoView(sv, focusedInput(), 60);
   }, [kbHeight]);
-  const { login, register, verifyEmail } = useAuth();
+  const { login, register, verifyEmail, sessionExpired } = useAuth();
   const [mode, setMode] = useState(initialMode);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -712,6 +712,19 @@ export default function AuthScreen({ initialMode = "login" }) {
                 }}
               >
                 {info}
+              </T>
+            ) : null}
+            {sessionExpired && isLogin && !error ? (
+              <T
+                style={{
+                  color: C.error,
+                  fontSize: 13,
+                  fontWeight: "600",
+                  marginTop: 4,
+                  lineHeight: 18,
+                }}
+              >
+                Tu sesión expiró. Inicia sesión de nuevo para continuar.
               </T>
             ) : null}
             {error ? (
