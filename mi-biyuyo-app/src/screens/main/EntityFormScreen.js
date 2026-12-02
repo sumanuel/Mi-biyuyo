@@ -18,6 +18,7 @@ import {
   Label,
   Icon,
   OnlyMulti,
+  CcyMark,
 } from "../../components/ui";
 import { KIND_LABEL, payMethods } from "../../utils/ledger";
 import {
@@ -266,15 +267,7 @@ export default function EntityFormScreen({ navigation, route }) {
             SALDO INICIAL
           </Txt>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Txt
-              style={{
-                fontSize: 16,
-                fontWeight: "800",
-                color: colors.textSecondary,
-              }}
-            >
-              {prefix}
-            </Txt>
+            <CcyMark text={prefix} />
             <Input
               value={init}
               onChangeText={setInit}
@@ -292,6 +285,7 @@ export default function EntityFormScreen({ navigation, route }) {
                 padding: 0,
               }}
             />
+            <CcyMark text={prefix} after />
           </View>
           <OnlyMulti>
             <View style={{ height: 1, backgroundColor: colors.divider }} />
