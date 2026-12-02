@@ -138,7 +138,7 @@ Otros países del Caribe (Cuba, Puerto Rico, Haití, etc.) quedan fuera por ahor
 
 **Comisiones por entidad (decisión del 1 de diciembre de 2026):** Venezuela mantiene «Pago móvil» y «Transferencia» (bancos), «Por movimiento» (demás entidades) y «Otro», con los topes del BCV. Los otros 23 países usan un solo método, «Por movimiento», para todos los tipos de entidad; la API rechaza (422) cualquier otro método en modo `single`.
 
-**Cobro de Premium (decisión del 1 de diciembre de 2026):** fuera de Venezuela solo se cobra por **Binance Pay**, en USD (precio de los planes en dólares, sin bolívares ni tasa BCV). Venezuela conserva todos los métodos (Pago móvil, Zinli, PayPal, Binance Pay…). La API (`/subscription/receivers` y `/subscription/payments`) filtra por modo. Para que funcione hay que cargar en /admin > Datos de cobro un dato con método `binance_pay` (el Binance Pay ID). Prueba: `npm run test:cobro`.
+**Cobro de Premium (decisión del 1 de diciembre de 2026):** fuera de Venezuela se cobra por **Binance Pay o PayPal**, en USD (precio de los planes en dólares, sin bolívares ni tasa BCV). Venezuela conserva todos los métodos (Pago móvil, Zinli, PayPal, Binance Pay…). La API (`/subscription/receivers` y `/subscription/payments`) filtra por modo. Para que funcione hay que cargar en /admin > Datos de cobro un dato con método `binance_pay` (el Binance Pay ID) y/o uno con método `paypal` (tu cuenta PayPal). Prueba: `npm run test:cobro`.
 
 **Otras decisiones vigentes:**
 

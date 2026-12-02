@@ -44,7 +44,7 @@ exports.get = async (req, res, next) => {
  */
 exports.receivers = async (req, res, next) => {
   try {
-    // Fuera de Venezuela solo se paga por Binance Pay (en USD, sin bolívares ni tasa BCV)
+    // Fuera de Venezuela se paga por Binance Pay o PayPal (en USD, sin bolívares ni tasa BCV)
     const single = (await getUserCtx(req.user.id)).mode === "single";
     const [plans, recv, bcv] = await Promise.all([
       listPlans(),
@@ -95,7 +95,7 @@ exports.createPayment = async (req, res, next) => {
       (await getUserCtx(req.user.id)).mode === "single" &&
       !SINGLE_MODE_METHODS.includes(method)
     )
-      throw fail(422, "En tu país el pago de Premium es por Binance Pay");
+      throw fail(422, "En tu país el pago de Premium es por Binance Pay o PayPal");
     if (reference.length < 4 || reference.length > 80)
       throw fail(422, "Escribe la referencia del pago (entre 4 y 80 caracteres)");
     if (!(paid > 0)) throw fail(422, "Escribe el monto que pagaste");

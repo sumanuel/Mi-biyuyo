@@ -28,7 +28,7 @@ Al crear tu cuenta recibes un período de prueba con todas las funciones Premium
 
 ## 4. Cómo se paga
 
-El pago es manual: eliges un plan y un método (en Venezuela Pago móvil, Zinli, PayPal o Binance Pay; en los demás países Binance Pay), haces el pago con los datos que te mostramos en la app y nos informas la referencia con «Ya pagué». No hay cobros automáticos ni renovación automática: tú decides cuándo renovar.
+El pago es manual: eliges un plan y un método (en Venezuela Pago móvil, Zinli, PayPal o Binance Pay; en los demás países Binance Pay o PayPal), haces el pago con los datos que te mostramos en la app y nos informas la referencia con «Ya pagué». No hay cobros automáticos ni renovación automática: tú decides cuándo renovar.
 
 Los precios están en dólares (USD). Si pagas por Pago móvil, el monto en bolívares se calcula con la tasa BCV oficial del momento y se te muestra exacto antes de pagar.
 
