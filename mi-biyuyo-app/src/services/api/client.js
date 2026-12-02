@@ -18,12 +18,28 @@ const client = axios.create({
   timeout: 15000,
 });
 
+// Sesión vencida: cualquier petición con token que reciba 401 (token inválido o expirado) avisa a
+// AuthContext, que cierra la sesión. El inicio de sesión usa el cliente sin token, así que un 401 de
+// «Credenciales incorrectas» no pasa por aquí.
+let onUnauthorized = null;
+export const setUnauthorizedHandler = (fn) => {
+  onUnauthorized = fn;
+};
+
 export function createAuthClient(token) {
-  return axios.create({
+  const c = axios.create({
     baseURL: API_BASE_URL,
     timeout: 15000,
     headers: { Authorization: `Bearer ${token}` },
   });
+  c.interceptors.response.use(
+    (r) => r,
+    (err) => {
+      if (err?.response?.status === 401 && onUnauthorized) onUnauthorized(token);
+      return Promise.reject(err);
+    },
+  );
+  return c;
 }
 
 export default client;
