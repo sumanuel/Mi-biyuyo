@@ -193,7 +193,7 @@ const TOPICS = [
         "Para activar o renovar Premium, ve a Ajustes > Mi plan > Activar Premium: elige el plan y cómo pagar (Pago móvil, Zinli o PayPal), haz el pago con los datos que te mostramos, y toca «Ya pagué» con la referencia y, si quieres, una captura del comprobante. Revisaremos tu pago y te avisaremos; mientras tanto lo ves «En revisión» en Mi plan. Si tienes un código de canje, escríbelo en «¿Tienes un código?».",
       ),
       SINGLE(
-        "Para activar o renovar Premium, ve a Ajustes > Mi plan > Activar Premium: elige el plan y paga por Binance Pay (el precio es en dólares), haz el pago con los datos que te mostramos, y toca «Ya pagué» con la referencia y, si quieres, una captura del comprobante. Revisaremos tu pago y te avisaremos; mientras tanto lo ves «En revisión» en Mi plan. Si tienes un código de canje, escríbelo en «¿Tienes un código?».",
+        "Para activar o renovar Premium, ve a Ajustes > Mi plan > Activar Premium: elige el plan y paga por Binance Pay o PayPal (el precio es en dólares), haz el pago con los datos que te mostramos, y toca «Ya pagué» con la referencia y, si quieres, una captura del comprobante. Revisaremos tu pago y te avisaremos; mientras tanto lo ves «En revisión» en Mi plan. Si tienes un código de canje, escríbelo en «¿Tienes un código?».",
       ),
       "Junto a tu nombre en Inicio verás una corona dorada si tienes Premium; durante la prueba aparece solo con contorno y la palabra «Prueba».",
       "Los términos de uso, la privacidad y la política de reembolsos están en Ajustes > Acerca de.",
