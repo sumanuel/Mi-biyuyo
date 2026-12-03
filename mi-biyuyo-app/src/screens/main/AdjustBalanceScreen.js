@@ -16,7 +16,7 @@ import {
 import DateField from "../../components/DateField";
 import {
   ENT_CCY,
-  ENT_CCY_LABEL,
+  entCcyLabel,
   dlabel,
   fmtIn,
   parseNum,
@@ -56,7 +56,7 @@ export default function AdjustBalanceScreen({ navigation, route }) {
     );
   }
 
-  const prefix = ENT_CCY_LABEL[e.ccy];
+  const prefix = entCcyLabel(e.ccy);
   const signed = (n) => (n >= 0 ? "+" : "-") + fx.money(key, Math.abs(n));
 
   /* ---------- ver / deshacer un ajuste existente ---------- */
