@@ -1,5 +1,6 @@
 import axios from "axios";
 import { Platform } from "react-native";
+import { describeConnectionError } from "./connectionError";
 
 // La URL de la API sale de EXPO_PUBLIC_API_URL (archivo .env, ver .env.example).
 // Sin la variable se usa la de desarrollo: localhost en web/iOS y 10.0.2.2 en el emulador de
@@ -17,6 +18,7 @@ const client = axios.create({
   baseURL: API_BASE_URL,
   timeout: 15000,
 });
+client.interceptors.response.use((r) => r, describeConnectionError);
 
 // Sesión vencida: cualquier petición con token que reciba 401 (token inválido o expirado) avisa a
 // AuthContext, que cierra la sesión. El inicio de sesión usa el cliente sin token, así que un 401 de
@@ -36,7 +38,7 @@ export function createAuthClient(token) {
     (r) => r,
     (err) => {
       if (err?.response?.status === 401 && onUnauthorized) onUnauthorized(token);
-      return Promise.reject(err);
+      return describeConnectionError(err);
     },
   );
   return c;
