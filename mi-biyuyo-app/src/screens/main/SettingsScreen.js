@@ -21,6 +21,7 @@ import {
   Segmented,
 } from "../../components/ui";
 import * as authService from "../../services/api/authService";
+import { apiError } from "../../services/api/connectionError";
 import {
   authenticateWithBiometrics,
   clearBiometricCredentials,
@@ -165,7 +166,7 @@ export default function SettingsScreen({ navigation }) {
     try {
       await authService.login(user.email, pw); // comprueba que sea la correcta
     } catch (e) {
-      setPwError(e?.response?.data?.error || "Contraseña incorrecta.");
+      setPwError(apiError(e, "Contraseña incorrecta."));
       setBioBusy(false);
       return;
     }
