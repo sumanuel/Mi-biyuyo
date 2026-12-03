@@ -8,6 +8,7 @@
     "dev": "nodemon src/index.js",
     "migrate": "node database/migrate.js",
     "test:multipais": "node tests/multi-pais.test.js",
+    "pack:deploy": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pack-deploy.ps1",
     "migrate:prod": "node -r dotenv/config database/migrate.js dotenv_config_path=.env.production",
     "seed": "node database/seed.js",
     "seed:demo": "node database/seed_demo.js",

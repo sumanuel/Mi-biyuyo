@@ -34,6 +34,7 @@ Verificación: contar usuarios, entidades, movimientos, transferencias y abonos 
   - `JWT_SECRET=` de al menos 16 caracteres (ya lo usa la app; también firma las sesiones del panel con un secreto derivado distinto al de los usuarios).
   - `ADMIN_NOTIFY_EMAIL=` (opcional, para que te avise de cada pago nuevo; requiere el correo configurado)
 - El zip de despliegue **debe incluir la carpeta nueva `src/admin/`** (la página del panel).
+- Genera el zip con `npm run pack:deploy` (en `mi-biyuyo-api`): ya incluye `src/admin/` y **nunca lleva ningún `.env`**, para no pisar el del servidor.
 - Verificación: `GET /health` responde; entrar a `/admin/` con la clave; con la función apagada, `GET /api/subscription` devuelve `enabled: false`.
 
 ### 4. Cargar tus datos de cobro
