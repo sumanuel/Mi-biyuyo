@@ -42,6 +42,14 @@ npm run migrate:prod   # PRODUCCIÓN (usa .env.production): solo cuando todo est
 2. Se prueba en local (API + BD locales) y se fusiona a `develop`.
 3. Cuando `develop` está listo para publicar: migración en producción → fusionar a `main` → desplegar la API → generar la app.
 
+## Desplegar la API (zip)
+
+Genera el zip con `npm run pack:deploy` (en `mi-biyuyo-api`): crea `deploy/mi-biyuyo-api-deploy_<fecha>.zip` con solo `src`, `database`, `package.json` y los locks.
+
+- **Nunca sube ningún `.env*`** (ni `.env`, `.env.production`, `.env.localdb`…): el servidor tiene el suyo, con sus propios valores (base de datos, `NODE_ENV`, correo, `JWT_SECRET`, `ADMIN_KEY`), y un `.env` de tu equipo lo pisaría y tumbaría la API. El script los deja fuera aunque estén dentro de `src` o `database`, y al terminar abre el zip y falla si encuentra alguno.
+- Tampoco entran `node_modules`, pruebas, zips anteriores ni archivos `.bak`.
+- No armes el zip a mano: si lo haces, comprueba antes que no lleve ningún `.env*` (salvo `.env.example`, que no hace daño).
+
 ## Correo (códigos de verificación y recuperación)
 
 La API envía los códigos por SMTP. Variables (en el `.env` del servidor): `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_SECURE`, `EMAIL_USER`, `EMAIL_PASS` y `EMAIL_FROM`. También acepta los nombres `SMTP_*` (los de la API de T-SAFV). Los cambios del `.env` solo se leen al **reiniciar** la aplicación. Las contraseñas con espacios o los valores con `<>` deben ir entre comillas o sin espacios.
