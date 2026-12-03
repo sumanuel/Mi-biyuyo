@@ -21,6 +21,7 @@ import {
   useKeyboardHeight,
 } from "../../utils/keyboard";
 import * as authService from "../../services/api/authService";
+import { apiError } from "../../services/api/connectionError";
 import { Icon, IC } from "../../components/icons";
 import {
   authenticateWithBiometrics,
@@ -198,7 +199,7 @@ export default function AuthScreen({ initialMode = "login" }) {
         setError(
           "La contraseña guardada ya no es válida. Inicia sesión con tu contraseña.",
         );
-      else setError(e?.response?.data?.error || "No se pudo iniciar sesión.");
+      else setError(apiError(e, "No se pudo iniciar sesión."));
     }
   };
 
@@ -243,7 +244,7 @@ export default function AuthScreen({ initialMode = "login" }) {
     try {
       await verifyEmail(pendingEmail, code.trim());
     } catch (e) {
-      setError(e?.response?.data?.error || "No se pudo verificar el código");
+      setError(apiError(e, "No se pudo verificar el código"));
       setBusy(false);
     }
   };
@@ -266,9 +267,11 @@ export default function AuthScreen({ initialMode = "login" }) {
       setInfo("Contraseña actualizada. Ya puedes iniciar sesión.");
     } catch (e) {
       setError(
-        e?.response?.data?.error ||
+        apiError(
+          e,
           e?.response?.data?.errors?.[0]?.msg ||
-          "No se pudo cambiar la contraseña",
+            "No se pudo cambiar la contraseña",
+        ),
       );
     } finally {
       setBusy(false);
@@ -286,7 +289,7 @@ export default function AuthScreen({ initialMode = "login" }) {
       setInfo("Te enviamos un código nuevo.");
       setCooldown(60);
     } catch (e) {
-      setError(e?.response?.data?.error || "No se pudo reenviar el código");
+      setError(apiError(e, "No se pudo reenviar el código"));
       if (e?.response?.data?.retry_after)
         setCooldown(e.response.data.retry_after);
     }
@@ -305,8 +308,8 @@ export default function AuthScreen({ initialMode = "login" }) {
       try {
         const r = await authService.forgotPassword(email.trim());
         startNewPass(email.trim(), r.dev_code, r.retry_after);
-      } catch {
-        setError("No se pudo enviar el código. Intenta de nuevo.");
+      } catch (e) {
+        setError(apiError(e, "No se pudo enviar el código. Intenta de nuevo."));
       } finally {
         setBusy(false);
       }
