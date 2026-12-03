@@ -254,6 +254,8 @@ export const monthLabel = (str) => {
 /** Monedas en que puede estar una entidad → clave del cliente (usd | bcv | bin) y etiqueta. */
 export const ENT_CCY = { usd: "usd", ves: "bcv", usdt: "bin" };
 export const ENT_CCY_LABEL = { usd: "USD", ves: "VES", usdt: "USDT" };
+/** Nombre de la moneda de una entidad: en modo single "usd" es un alias, se muestra el símbolo del país. */
+export const entCcyLabel = (c) => (ACTIVE.single ? ACTIVE.symbol : ENT_CCY_LABEL[c]);
 
 /** Días entre dos fechas YYYY-MM-DD (b − a). */
 export const daysBetween = (a, b) =>
