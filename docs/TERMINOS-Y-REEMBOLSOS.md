@@ -4,7 +4,7 @@
 >
 > **Es un borrador pensado para un servicio pequeño con pagos manuales.** Antes de empezar a cobrar, revísalo (idealmente con un asesor legal) y confirma lo que son decisiones tuyas: la ventana de reembolso (7 días), los casos en que se reembolsa, el correo de contacto y si quieres ofrecer eliminar la cuenta a petición.
 
-Actualizado en noviembre de 2026.
+Actualizado en diciembre de 2026.
 
 ## 1. Qué es Mi Biyuyo
 
@@ -20,7 +20,7 @@ Solo tú ves tus movimientos, entidades y estadísticas. No vendemos ni comparti
 
 ## 3. Planes Gratis y Premium
 
-Mi Biyuyo tiene un plan Gratis y un plan Premium. El plan Gratis incluye 1 entidad, el registro de ingresos y gastos y las estadísticas básicas (Balance del período, Ahorro / Brecha Binance y Distribución del saldo), con el historial de los últimos 30 días y del mes en curso.
+Mi Biyuyo tiene un plan Gratis y un plan Premium. El plan Gratis incluye 1 entidad, el registro de ingresos y gastos y las estadísticas básicas (Ingresos menos gastos, Mi saldo hoy, Ahorro y Distribución del saldo; en Venezuela, además, la Brecha Binance), con el historial de los últimos 30 días y del mes en curso.
 
 Premium agrega más de una entidad y transferencias, por cobrar y por pagar, gastos planificados, categorías propias, detalle de la compra con recibos, estadísticas completas, consultar cualquier mes o rango de fechas y exportar a Excel. Los movimientos más antiguos se siguen guardando y sumando a tus saldos; para consultarlos necesitas Premium.
 
