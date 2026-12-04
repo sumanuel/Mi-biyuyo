@@ -111,7 +111,7 @@ const TOPICS = [
       "En el Historial filtras por tipo y buscas por ítem, categoría o persona, dentro del período elegido.",
     ],
     premium:
-      "En el plan Gratis ves el Balance del período, el Ahorro / Brecha Binance y la Distribución del saldo, y solo puedes elegir Últimos 30 días o Este mes. Mes anterior, Mes específico, Desde / Hasta y el resto de las estadísticas son Premium.",
+      "En el plan Gratis ves Ingresos menos gastos, Mi saldo hoy, el Ahorro / Brecha Binance y la Distribución del saldo, y solo puedes elegir Últimos 30 días o Este mes. Mes anterior, Mes específico, Desde / Hasta y el resto de las estadísticas son Premium.",
   },
   {
     title: "Editar o eliminar un movimiento",
@@ -144,7 +144,7 @@ const TOPICS = [
     plans: true,
     body: [
       "Al crear tu cuenta tienes una prueba con todas las funciones Premium. En Inicio ves cuántos días te quedan, y en Ajustes > Mi plan ves qué incluye cada plan y sus precios.",
-      "El plan Gratis incluye 1 entidad, registrar ingresos y gastos, y en Estadísticas el Balance del período, el Ahorro / Brecha Binance y la Distribución del saldo. El historial y las estadísticas se ven por Últimos 30 días o Este mes.",
+      "El plan Gratis incluye 1 entidad, registrar ingresos y gastos, y en Estadísticas Ingresos menos gastos, Mi saldo hoy, el Ahorro / Brecha Binance y la Distribución del saldo. El historial y las estadísticas se ven por Últimos 30 días o Este mes.",
       "Premium agrega más de una entidad y transferencias, por cobrar y por pagar con abonos y cuotas, gastos planificados, categorías propias, detalle de la compra con recibos, estadísticas completas, cualquier mes o rango de fechas (Mes anterior, Mes específico y Desde / Hasta) y exportar a Excel. Los movimientos de hace más de 30 días se siguen guardando y sumando a tus saldos; se consultan con Premium.",
       "Para activar o renovar Premium, ve a Ajustes > Mi plan > Activar Premium: elige el plan y cómo pagar (Pago móvil, Zinli o PayPal), haz el pago con los datos que te mostramos, y toca «Ya pagué» con la referencia y, si quieres, una captura del comprobante. Revisaremos tu pago y te avisaremos; mientras tanto lo ves «En revisión» en Mi plan. Si tienes un código de canje, escríbelo en «¿Tienes un código?».",
       "Junto a tu nombre en Inicio verás una corona dorada si tienes Premium; durante la prueba aparece solo con contorno y la palabra «Prueba».",

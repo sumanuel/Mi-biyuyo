@@ -81,13 +81,16 @@ export default function HistoryScreen({ navigation, route }) {
   const flExp = model.sumIn(fl.concat(extra), "gasto", disp);
   const label =
     filter === "all"
-      ? "Balance del período"
+      ? "Ingresos menos gastos"
       : "Total " + META[filter].plural.toLowerCase();
   const histVal =
     filter === "all"
       ? flInc - flExp
       : fl.concat(extra).reduce((a, m) => a + m.val[disp], 0);
   const money = (n) => model.fx.money(disp, n);
+  // Con gastos y sin ingresos el total sale negativo: se aclara por qué (al buscar no aplica)
+  const noIncomeNote =
+    filter === "all" && !q.trim() && flInc <= 0.005 && flExp > 0.005;
   const all = feed(
     model,
     fl,
@@ -187,6 +190,18 @@ export default function HistoryScreen({ navigation, route }) {
             </Txt>
           </View>
         </View>
+        {noIncomeNote ? (
+          <Txt
+            style={{
+              fontSize: 12,
+              lineHeight: 17,
+              color: colors.textSecondary,
+            }}
+          >
+            No registraste ingresos en este período. El saldo inicial no cuenta
+            como ingreso.
+          </Txt>
+        ) : null}
       </Card>
 
       <View style={{ gap: 8 }}>
