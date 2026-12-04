@@ -24,6 +24,7 @@ import {
   daysBetween,
   fullDate,
   grp,
+  maskMoney,
   nTxt,
   parseDate,
 } from "../../utils/money";
@@ -38,7 +39,7 @@ const CHART_H = 120;
 
 export default function StatsScreen({ navigation }) {
   const { colors } = useTheme();
-  const { model, disp, dv } = useData();
+  const { model, disp, dv, hideBalance } = useData();
   const { can } = usePlan();
   const full = can("full_stats"); // Gratis: solo Balance, Ahorro/Brecha y Distribución del saldo
   const { fx } = model;
@@ -63,7 +64,12 @@ export default function StatsScreen({ navigation }) {
   const inc = model.sumIn(flow, "ingreso", disp);
   const exp = model.sumIn(flow, "gasto", disp);
   const net = inc - exp;
-  const saving = inc > 0 ? Math.round(((inc - exp) / inc) * 100) : 0;
+  const hasIncome = inc > 0.005; // sin ingresos, el porcentaje de ahorro no significa nada
+  const saving = hasIncome ? Math.round(((inc - exp) / inc) * 100) : 0;
+  // Saldo real de hoy: no depende del período e incluye los saldos iniciales
+  const todayTxt = fx.ready(disp)
+    ? fx.money(disp, fx.fromUsd(disp, model.balance))
+    : fx.money("usd", model.balance);
   const gap = fx.rate > 0 ? (fx.rateB / fx.rate - 1) * 100 : 0;
 
   /* ---- barras por tramo ---- */
@@ -281,7 +287,7 @@ export default function StatsScreen({ navigation }) {
               fontWeight: "600",
             }}
           >
-            Balance del período
+            Ingresos menos gastos
           </Txt>
           <Txt
             style={{ fontSize: 28, fontWeight: "800", letterSpacing: -0.56 }}
@@ -299,6 +305,34 @@ export default function StatsScreen({ navigation }) {
             <Txt style={{ fontSize: 16, fontWeight: "700" }}>{dd(exp)}</Txt>
           </View>
         </View>
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 10,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            paddingTop: 12,
+          }}
+        >
+          <Txt style={{ fontSize: 14, fontWeight: "600" }}>Mi saldo hoy</Txt>
+          <Txt style={{ fontSize: 16, fontWeight: "800" }}>
+            {hideBalance ? maskMoney(todayTxt) : todayTxt}
+          </Txt>
+        </View>
+        {!hasIncome && exp > 0.005 ? (
+          <Txt
+            style={{
+              fontSize: 12,
+              lineHeight: 17,
+              color: colors.textSecondary,
+            }}
+          >
+            No registraste ingresos en este período. El saldo inicial no cuenta
+            como ingreso.
+          </Txt>
+        ) : null}
       </Card>
 
       <View style={{ flexDirection: "row", gap: 10 }}>
@@ -312,7 +346,9 @@ export default function StatsScreen({ navigation }) {
           >
             Ahorro
           </Txt>
-          <Txt style={{ fontSize: 22, fontWeight: "800" }}>{saving}%</Txt>
+          <Txt style={{ fontSize: 22, fontWeight: "800" }}>
+            {hasIncome ? saving + "%" : "—"}
+          </Txt>
           <Txt
             style={{
               fontSize: 12,
@@ -320,7 +356,9 @@ export default function StatsScreen({ navigation }) {
               color: colors.textSecondary,
             }}
           >
-            de tus ingresos del período
+            {hasIncome
+              ? "de tus ingresos del período"
+              : "sin ingresos en el período"}
           </Txt>
         </Card>
         <OnlyMulti>

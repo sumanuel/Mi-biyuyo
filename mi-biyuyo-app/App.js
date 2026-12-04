@@ -123,9 +123,23 @@ function TabBar({ state, navigation }) {
             ) : (
               <Icon name={t.icon} size={22} color={color} stroke={2} />
             )}
-            <Txt style={{ fontSize: 11, fontWeight: "700", color }}>
-              {t.label}
-            </Txt>
+            {/* Siempre en una línea: usa un poco del espacio vecino y, si aun así no cabe (letra grande), se achica */}
+            <View style={{ alignSelf: "stretch", marginHorizontal: -6 }}>
+              <Txt
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                maxFontSizeMultiplier={1.2}
+                style={{
+                  fontSize: 11,
+                  fontWeight: "700",
+                  color,
+                  textAlign: "center",
+                }}
+              >
+                {t.label}
+              </Txt>
+            </View>
           </TouchableOpacity>
         );
       })}
