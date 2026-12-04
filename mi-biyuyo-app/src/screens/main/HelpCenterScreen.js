@@ -34,7 +34,12 @@ const TOPICS = [
       ),
       "«Sumar a Mi saldo» decide si el saldo de esa entidad cuenta en tu saldo total. Si lo desmarcas, la entidad sigue funcionando pero no suma.",
       "Con «Transferir» mueves dinero entre entidades, con comisión opcional. También puedes definir una alerta de saldo bajo.",
-      "Los «Datos de pago» de una entidad (por ejemplo, tu Pago móvil) están en un acordeón que empieza cerrado: tócalo para verlos. «Compartir datos de pago» genera una imagen con un código QR y los datos, lista para enviarla por WhatsApp u otra app.",
+      MULTI(
+        "Los «Datos de pago» de una entidad (por ejemplo, tu Pago móvil) están en un acordeón que empieza cerrado: tócalo para verlos. «Compartir datos de pago» genera una imagen con un código QR y los datos, lista para enviarla por WhatsApp u otra app.",
+      ),
+      SINGLE(
+        "Los «Datos de pago» de una entidad (por ejemplo, tu cuenta bancaria) están en un acordeón que empieza cerrado: tócalo para verlos. «Compartir datos de pago» genera una imagen con un código QR y los datos, lista para enviarla por WhatsApp u otra app.",
+      ),
       MULTI(
         "Comisiones (Premium): abre «Comisiones» en la entidad y escribe lo que cobra. Los bancos manejan «Pago móvil» y «Transferencia»; las demás entidades (efectivo, billeteras digitales…), una comisión «Por movimiento». «Otro» sirve en todas para una comisión distinta: un porcentaje del monto, un mínimo y, si quieres, un máximo (en bancos en bolívares, «Usar los topes del BCV» llena los máximos que permite el BCV: 0,30 % con mínimo de Bs 14; tu banco puede cobrar menos). Al registrar un gasto, un pago de Por pagar o un préstamo en Por cobrar (cuando el dinero sale de esa entidad), elige el método y la app calcula la comisión (puedes cambiarla). Se descuenta del saldo de la entidad, cuenta como gasto en la categoría «Comisiones» y se borra junto con el movimiento.",
       ),
@@ -45,7 +50,12 @@ const TOPICS = [
       "Si te equivocaste al crear una entidad y todavía no tiene movimientos, puedes corregir su saldo inicial desde «Editar». Cuando ya tiene movimientos, el saldo inicial queda fijo y se corrige con «Ajustar saldo».",
       "Para dejar de usar una entidad, ábrela y toca al final «Eliminar entidad» (si nunca tuvo movimientos) o «Archivar entidad» (si ya tiene). Archivada, no suma a Mi saldo ni aparece al registrar o transferir, pero su historial y tus estadísticas se conservan. Si aún tiene saldo, puedes transferirlo a otra entidad o cerrarla con un ajuste que lo deja en 0. Las archivadas están en Entidades > «Entidades archivadas», donde puedes abrirlas y restaurarlas cuando quieras.",
       "Para ordenar tus entidades, mantén presionada una, arrástrala al lugar que prefieras y suéltala. El orden se guarda en tu cuenta.",
-      "En Últimos movimientos y en el Historial, cada movimiento muestra debajo cuánto te quedó justo después de hacerlo: el saldo de la entidad que usaste (por ejemplo, «Banesco USD 831.30») y «Mi saldo», el total de tus entidades que suman. Así sigues cómo evoluciona tu dinero. Las transferencias muestran solo Mi saldo, y si la entidad no suma a Mi saldo, solo ves el de la entidad. Los saldos se valoran con la tasa de hoy, igual que Mi saldo, así que el más reciente coincide con lo que ves arriba. En Ajustes > Apariencia, «Saldo en los movimientos», eliges qué ver: Ambos, solo el de la Entidad, solo Mi saldo o Ninguno. Los saldos van alineados a la derecha, bajo el monto.",
+      MULTI(
+        "En Últimos movimientos y en el Historial, cada movimiento muestra debajo cuánto te quedó justo después de hacerlo: el saldo de la entidad que usaste (por ejemplo, «Banesco USD 831.30») y «Mi saldo», el total de tus entidades que suman. Así sigues cómo evoluciona tu dinero. Las transferencias muestran solo Mi saldo, y si la entidad no suma a Mi saldo, solo ves el de la entidad. Los saldos se valoran con la tasa de hoy, igual que Mi saldo, así que el más reciente coincide con lo que ves arriba. En Ajustes > Apariencia, «Saldo en los movimientos», eliges qué ver: Ambos, solo el de la Entidad, solo Mi saldo o Ninguno. Los saldos van alineados a la derecha, bajo el monto.",
+      ),
+      SINGLE(
+        "En Últimos movimientos y en el Historial, cada movimiento muestra debajo cuánto te quedó justo después de hacerlo: el saldo de la entidad que usaste y «Mi saldo», el total de tus entidades que suman. Así sigues cómo evoluciona tu dinero. Las transferencias muestran solo Mi saldo, y si la entidad no suma a Mi saldo, solo ves el de la entidad. En Ajustes > Apariencia, «Saldo en los movimientos», eliges qué ver: Ambos, solo el de la Entidad, solo Mi saldo o Ninguno. Los saldos van alineados a la derecha, bajo el monto.",
+      ),
     ],
     premium:
       "Con el plan Gratis tienes 1 entidad activa; las demás quedan en solo lectura (se ven y suman a Mi saldo, pero no reciben movimientos). Transferir, archivar y restaurar entidades son funciones Premium.",
@@ -142,6 +152,8 @@ const TOPICS = [
     ],
     premium:
       "En el plan Gratis ves Ingresos menos gastos, Mi saldo hoy, el Ahorro / Brecha Binance y la Distribución del saldo, y solo puedes elegir Últimos 30 días o Este mes. Mes anterior, Mes específico, Desde / Hasta y el resto de las estadísticas son Premium.",
+    premiumSingle:
+      "En el plan Gratis ves Ingresos menos gastos, Mi saldo hoy, el Ahorro y la Distribución del saldo, y solo puedes elegir Últimos 30 días o Este mes. Mes anterior, Mes específico, Desde / Hasta y el resto de las estadísticas son Premium.",
   },
   {
     title: "Editar o eliminar un movimiento",
@@ -187,7 +199,12 @@ const TOPICS = [
     plans: true,
     body: [
       "Al crear tu cuenta tienes una prueba con todas las funciones Premium. En Inicio ves cuántos días te quedan, y en Ajustes > Mi plan ves qué incluye cada plan y sus precios.",
-      "El plan Gratis incluye 1 entidad, registrar ingresos y gastos, y en Estadísticas Ingresos menos gastos, Mi saldo hoy, el Ahorro / Brecha Binance y la Distribución del saldo. El historial y las estadísticas se ven por Últimos 30 días o Este mes.",
+      MULTI(
+        "El plan Gratis incluye 1 entidad, registrar ingresos y gastos, y en Estadísticas Ingresos menos gastos, Mi saldo hoy, el Ahorro / Brecha Binance y la Distribución del saldo. El historial y las estadísticas se ven por Últimos 30 días o Este mes.",
+      ),
+      SINGLE(
+        "El plan Gratis incluye 1 entidad, registrar ingresos y gastos, y en Estadísticas Ingresos menos gastos, Mi saldo hoy, el Ahorro y la Distribución del saldo. El historial y las estadísticas se ven por Últimos 30 días o Este mes.",
+      ),
       "Premium agrega más de una entidad y transferencias, por cobrar y por pagar con abonos y cuotas, gastos planificados, categorías propias, detalle de la compra con recibos, estadísticas completas, cualquier mes o rango de fechas (Mes anterior, Mes específico y Desde / Hasta) y exportar a Excel. Los movimientos de hace más de 30 días se siguen guardando y sumando a tus saldos; se consultan con Premium.",
       MULTI(
         "Para activar o renovar Premium, ve a Ajustes > Mi plan > Activar Premium: elige el plan y cómo pagar (Pago móvil, Zinli o PayPal), haz el pago con los datos que te mostramos, y toca «Ya pagué» con la referencia y, si quieres, una captura del comprobante. Revisaremos tu pago y te avisaremos; mientras tanto lo ves «En revisión» en Mi plan. Si tienes un código de canje, escríbelo en «¿Tienes un código?».",
@@ -302,7 +319,7 @@ export default function HelpCenterScreen({ navigation }) {
                       color: colors.text,
                     }}
                   >
-                    {t.premium}
+                    {(single && t.premiumSingle) || t.premium}
                   </Txt>
                 ) : null}
               </View>
