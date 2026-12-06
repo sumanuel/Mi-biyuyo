@@ -162,6 +162,22 @@ export default function AuthScreen({ initialMode = "login" }) {
     return () => clearTimeout(t);
   }, [cooldown]);
 
+  // Aviso de spam: si pasan 20 s en la pantalla del código y no escribió nada,
+  // se muestra una sola vez un cuadro con dónde buscar el correo.
+  const [spamOpen, setSpamOpen] = useState(false);
+  const codeRef = useRef("");
+  codeRef.current = code;
+  useEffect(() => {
+    if (mode !== "verify" && mode !== "newpass") return undefined;
+    const t = setTimeout(() => {
+      if (!codeRef.current) setSpamOpen(true);
+    }, 20000);
+    return () => {
+      clearTimeout(t);
+      setSpamOpen(false);
+    };
+  }, [mode, pendingEmail]);
+
   // «Entrar con huella»: disponible si se activó en Ajustes y hay credenciales guardadas
   const [bioReady, setBioReady] = useState(false);
   useEffect(() => {
@@ -555,6 +571,28 @@ export default function AuthScreen({ initialMode = "login" }) {
 
             {isVerify || isNewPass ? (
               <>
+                <View
+                  accessibilityRole="alert"
+                  style={{
+                    flexDirection: "row",
+                    gap: 10,
+                    padding: 12,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: "#e0a526",
+                    backgroundColor: "rgba(245,176,37,0.14)",
+                  }}
+                >
+                  <Icon name="warn" size={20} color="#b7791f" stroke={2} />
+                  <T style={{ flex: 1, fontSize: 13, lineHeight: 19 }}>
+                    <T style={{ fontWeight: "800" }}>¿No te llega el correo? </T>
+                    Casi siempre cae en{" "}
+                    <T style={{ fontWeight: "800" }}>Spam</T> o{" "}
+                    <T style={{ fontWeight: "800" }}>Correo no deseado</T>.
+                    Búscalo ahí y márcalo como «No es spam» para que los
+                    próximos lleguen a tu bandeja.
+                  </T>
+                </View>
                 <TextInput
                   value={code}
                   onChangeText={(v) => {
@@ -886,6 +924,93 @@ export default function AuthScreen({ initialMode = "login" }) {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <Modal
+        visible={spamOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSpamOpen(false)}
+      >
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: "rgba(0,0,0,0.5)",
+            justifyContent: "center",
+            padding: 20,
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: C.card,
+              borderRadius: 20,
+              padding: 20,
+              gap: 12,
+            }}
+          >
+            <T style={{ fontSize: 18, fontWeight: "800" }}>
+              ¿No ves el correo?
+            </T>
+            <T style={{ fontSize: 14, lineHeight: 20, color: C.muted }}>
+              Enviamos el código a {pendingEmail}. A veces tarda un poco o llega
+              a otra carpeta:
+            </T>
+            {[
+              "Revisa la carpeta Spam o Correo no deseado.",
+              "Revisa también Promociones u Otros (Gmail).",
+              "Espera 1 o 2 minutos y vuelve a mirar.",
+            ].map((s, i) => (
+              <View key={i} style={{ flexDirection: "row", gap: 10 }}>
+                <T style={{ fontSize: 14, fontWeight: "800", color: C.brand }}>
+                  {i + 1}.
+                </T>
+                <T style={{ flex: 1, fontSize: 14, lineHeight: 20 }}>{s}</T>
+              </View>
+            ))}
+            <T style={{ fontSize: 13, lineHeight: 18, color: C.muted }}>
+              Si lo encuentras en Spam, márcalo como «No es spam».
+            </T>
+            <TouchableOpacity
+              onPress={() => setSpamOpen(false)}
+              accessibilityLabel="Lo encontré"
+              style={{
+                minHeight: 48,
+                borderRadius: 12,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: C.brand,
+              }}
+            >
+              <T style={{ color: "#ffffff", fontSize: 15, fontWeight: "800" }}>
+                Lo encontré
+              </T>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => {
+                setSpamOpen(false);
+                resend();
+              }}
+              disabled={cooldown > 0}
+              style={{
+                alignSelf: "center",
+                minHeight: 40,
+                paddingHorizontal: 12,
+                justifyContent: "center",
+              }}
+            >
+              <T
+                style={{
+                  color: cooldown > 0 ? C.muted : C.link,
+                  fontSize: 13,
+                  fontWeight: "700",
+                }}
+              >
+                {cooldown > 0
+                  ? `Reenviar código en ${cooldown} s`
+                  : "Reenviar código"}
+              </T>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       <Modal
         visible={countryOpen}
         transparent
