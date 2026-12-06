@@ -20,7 +20,7 @@ const PHASES = [
   ],
   [
     "Revisando tu perfil",
-    "Se están comprobando tus datos, la tasa de cambio y los pasos iniciales.",
+    "Se están comprobando tus datos y los pasos iniciales.",
   ],
   [
     "Activando servicios",

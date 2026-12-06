@@ -17,16 +17,20 @@ import {
   Field,
   Label,
   Icon,
+  OnlyMulti,
+  CcyMark,
 } from "../../components/ui";
-import { KIND_LABEL, KIND_PT, PT } from "../../utils/ledger";
+import { KIND_LABEL, payMethods } from "../../utils/ledger";
 import {
   CCY_KEYS,
   CCY_LABEL,
   ENT_CCY,
   ENT_CCY_LABEL,
-  fmtIn,
   grp,
   parseNum,
+  ccyPrefix,
+  fmtIn,
+  fmtEdit,
 } from "../../utils/money";
 import { useFocusChain } from "../../hooks/useFocusChain";
 import { usePlan } from "../../hooks/usePlan";
@@ -39,9 +43,14 @@ const FEE_METHODS = [
   ["movimiento", "Por movimiento"],
   ["otro", "Otro"],
 ];
-const feeMethodsOf = (kind) =>
+// Fuera de Venezuela (una sola moneda) solo hay un método: «por movimiento»
+const feeMethodsOf = (kind, single) =>
   FEE_METHODS.filter(([k]) =>
-    kind === "banco" ? k !== "movimiento" : k !== "pago_movil" && k !== "transferencia",
+    single
+      ? k === "movimiento"
+      : kind === "banco"
+        ? k !== "movimiento"
+        : k !== "pago_movil" && k !== "transferencia",
   );
 const BCV_FEES = {
   pago_movil: { pct: "0,3", min: "14", max: "" },
@@ -54,13 +63,13 @@ const feeNum = (s) => {
 };
 
 const KINDS = ["efectivo", "banco", "digital", "otro"];
-const PTS = ["pm", "acct", "email", "id", "none"];
 
-const round2 = (n) => String(Math.round(n * 100) / 100).replace(".", ",");
+const round2 = (n) => fmtEdit(n, 2);
 
 /** Nueva entidad o edición de una existente (params.id). */
 export default function EntityFormScreen({ navigation, route }) {
   const chain = useFocusChain();
+  const methods = payMethods(); // métodos de pago del país
   const { colors } = useTheme();
   const { model, actions, showToast } = useData();
   const { fx } = model;
@@ -68,8 +77,8 @@ export default function EntityFormScreen({ navigation, route }) {
 
   const [name, setName] = useState(editing?.name || "");
   const [kind, setKind] = useState(editing?.kind || "banco");
-  const [ccy, setCcy] = useState(editing?.ccy || "ves");
-  const [pt, setPt] = useState(editing?.pt || KIND_PT.banco);
+  const [ccy, setCcy] = useState(editing?.ccy || (fx.single ? "usd" : "ves"));
+  const [pt, setPt] = useState(editing?.pt || methods.defaultFor("banco"));
   const [vals, setVals] = useState(
     editing?.pd?.length ? editing.pd.slice() : ["", "", ""],
   );
@@ -78,7 +87,7 @@ export default function EntityFormScreen({ navigation, route }) {
   const canEditInit = !editing || !model.entUsed(editing.id);
   const [init, setInit] = useState(
     editing && editing.initNative > 0
-      ? fmtIn(editing.initNative, editing.ccy === "usdt" ? 3 : 2)
+      ? fmtIn(editing.initNative, editing.ccy === "usdt" ? 3 : undefined)
       : "",
   );
   const [alertOn, setAlertOn] = useState(
@@ -113,7 +122,8 @@ export default function EntityFormScreen({ navigation, route }) {
   const initUsd = toUsd(num);
   const alertUsd =
     alertOn && parseNum(alertStr) > 0 ? toUsd(parseNum(alertStr)) : null;
-  const vesNeedsRate = !fx.ready(ENT_CCY[ccy]) && (num > 0 || alertOn);
+  const vesNeedsRate =
+    !fx.single && !fx.ready(ENT_CCY[ccy]) && (num > 0 || alertOn);
   const canSave = name.trim().length > 0 && !vesNeedsRate && !busy;
 
   const save = async () => {
@@ -124,7 +134,7 @@ export default function EntityFormScreen({ navigation, route }) {
       kind,
       currency: ccy,
       payment_type: pt,
-      payment_data: vals.slice(0, PT[pt].f.length),
+      payment_data: vals.slice(0, methods.defs[pt].f.length),
       alert_usd: alertUsd,
       include_in_balance: include,
     };
@@ -132,7 +142,7 @@ export default function EntityFormScreen({ navigation, route }) {
     // Reglas de comisión (solo bancos y Premium); sin ninguna se mandan vacías para quitarlas
     if (canFees) {
       const rules = {};
-      feeMethodsOf(kind).forEach(([k]) => {
+      feeMethodsOf(kind, fx.single).forEach(([k]) => {
         const f = fees[k];
         if (feeNum(f.pct) > 0 || feeNum(f.min) > 0)
           rules[k] = { pct: feeNum(f.pct), min: feeNum(f.min), max: feeNum(f.max) || null };
@@ -160,7 +170,7 @@ export default function EntityFormScreen({ navigation, route }) {
     sub: k === "usd" ? "Moneda base" : fx.rateTxt(k),
     value: fx.ready(k) ? fx.money(k, fx.fromUsd(k, initUsd)) : "Sin tasa",
   }));
-  const prefix = ENT_CCY_LABEL[ccy];
+  const prefix = fx.single ? ccyPrefix("usd") : ENT_CCY_LABEL[ccy];
 
   return (
     <Screen
@@ -200,47 +210,49 @@ export default function EntityFormScreen({ navigation, route }) {
               active={kind === k}
               onPress={() => {
                 setKind(k);
-                setPt(KIND_PT[k]);
+                setPt(methods.defaultFor(k));
               }}
             />
           ))}
         </ChipRow>
       </View>
 
-      <View style={{ gap: 8 }}>
-        <Txt style={{ fontSize: 14, fontWeight: "700" }}>
-          Moneda de la entidad
-        </Txt>
-        <CcyOptions
-          tint={colors.ingreso}
-          options={[
-            {
-              label: "USD",
-              sub: "Moneda base",
-              active: ccy === "usd",
-              onPress: () => setCcy("usd"),
-            },
-            {
-              label: "VES",
-              sub:
-                fx.rate > 0
-                  ? "A tasa BCV " + grp(fx.rate, ".", ",")
-                  : "Sin tasa BCV",
-              active: ccy === "ves",
-              onPress: () => setCcy("ves"),
-            },
-            {
-              label: "USDT",
-              sub:
-                fx.rateB > 0
-                  ? "Binance " + grp(fx.rateB, ".", ",")
-                  : "Sin tasa Binance",
-              active: ccy === "usdt",
-              onPress: () => setCcy("usdt"),
-            },
-          ]}
-        />
-      </View>
+      <OnlyMulti>
+        <View style={{ gap: 8 }}>
+          <Txt style={{ fontSize: 14, fontWeight: "700" }}>
+            Moneda de la entidad
+          </Txt>
+          <CcyOptions
+            tint={colors.ingreso}
+            options={[
+              {
+                label: "USD",
+                sub: "Moneda base",
+                active: ccy === "usd",
+                onPress: () => setCcy("usd"),
+              },
+              {
+                label: "VES",
+                sub:
+                  fx.rate > 0
+                    ? "A tasa BCV " + grp(fx.rate, ".", ",")
+                    : "Sin tasa BCV",
+                active: ccy === "ves",
+                onPress: () => setCcy("ves"),
+              },
+              {
+                label: "USDT",
+                sub:
+                  fx.rateB > 0
+                    ? "Binance " + grp(fx.rateB, ".", ",")
+                    : "Sin tasa Binance",
+                active: ccy === "usdt",
+                onPress: () => setCcy("usdt"),
+              },
+            ]}
+          />
+        </View>
+      </OnlyMulti>
 
       {canEditInit ? (
         <Card style={{ gap: 12 }}>
@@ -255,20 +267,12 @@ export default function EntityFormScreen({ navigation, route }) {
             SALDO INICIAL
           </Txt>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Txt
-              style={{
-                fontSize: 16,
-                fontWeight: "800",
-                color: colors.textSecondary,
-              }}
-            >
-              {prefix}
-            </Txt>
+            <CcyMark text={prefix} />
             <Input
               value={init}
               onChangeText={setInit}
               keyboardType="decimal-pad"
-              placeholder="0,00"
+              placeholder={fmtIn(0)}
               accessibilityLabel="Saldo inicial"
               {...chain(1)}
               style={{
@@ -281,9 +285,12 @@ export default function EntityFormScreen({ navigation, route }) {
                 padding: 0,
               }}
             />
+            <CcyMark text={prefix} after />
           </View>
-          <View style={{ height: 1, backgroundColor: colors.divider }} />
-          <ConvRows title="EQUIVALENCIAS" rows={rows} collapsible />
+          <OnlyMulti>
+            <View style={{ height: 1, backgroundColor: colors.divider }} />
+            <ConvRows title="EQUIVALENCIAS" rows={rows} collapsible />
+          </OnlyMulti>
           {vesNeedsRate ? (
             <Txt style={{ fontSize: 12, color: colors.danger.fg }}>
               {ccy === "usdt"
@@ -392,7 +399,7 @@ export default function EntityFormScreen({ navigation, route }) {
             value={alertStr}
             onChangeText={setAlertStr}
             keyboardType="decimal-pad"
-            placeholder="0,00"
+            placeholder={fmtIn(0)}
             {...chain(2)}
           />
         ) : null}
@@ -404,17 +411,19 @@ export default function EntityFormScreen({ navigation, route }) {
           <Txt
             style={{ fontSize: 13, lineHeight: 18, color: colors.textSecondary }}
           >
-            {kind === "banco"
-              ? "Si tu banco cobra comisión por pago móvil, por transferencia u otra operación, escríbela aquí"
-              : "Si esta entidad cobra una comisión por cada movimiento (u otra), escríbela aquí"}{" "}
-            en la moneda de la entidad. Al
-            registrar un gasto o un pago de por pagar desde ella, la app calcula
-            la comisión: el porcentaje del monto, pero nunca menos que el mínimo
-            ni más que el máximo.
+            {fx.single
+              ? "Si esta entidad cobra una comisión por cada movimiento, escríbela aquí"
+              : kind === "banco"
+                ? "Si tu banco cobra comisión por pago móvil, por transferencia u otra operación, escríbela aquí"
+                : "Si esta entidad cobra una comisión por cada movimiento (u otra), escríbela aquí"}{" "}
+            en la moneda de la entidad. Al registrar un gasto, un pago de por
+            pagar o un préstamo por cobrar desde ella, la app calcula la
+            comisión: el porcentaje del monto, pero nunca menos que el mínimo ni
+            más que el máximo.
           </Txt>
           {canFees ? (
             <>
-              {feeMethodsOf(kind).map(([k, label]) => (
+              {feeMethodsOf(kind, fx.single).map(([k, label]) => (
                 <View key={k} style={{ gap: 6 }}>
                   <Txt style={{ fontSize: 13, fontWeight: "700" }}>{label}</Txt>
                   <View style={{ flexDirection: "row", gap: 8 }}>
@@ -436,7 +445,7 @@ export default function EntityFormScreen({ navigation, route }) {
                   </View>
                 </View>
               ))}
-              {ccy === "ves" && kind === "banco" ? (
+              {!fx.single && ccy === "ves" && kind === "banco" ? (
                 <Button
                   label="Usar los topes del BCV"
                   outline
@@ -447,9 +456,9 @@ export default function EntityFormScreen({ navigation, route }) {
               <Txt
                 style={{ fontSize: 12, lineHeight: 17, color: colors.textSecondary }}
               >
-                Déjalos en blanco si no cobra comisión. Para bancos en bolívares,
-                los topes del BCV (0,30 % con mínimo de Bs 14) son lo máximo que
-                puede cobrar el banco: el tuyo puede cobrar menos.
+                {fx.single
+                  ? "Déjalos en blanco si no cobra comisión."
+                  : "Déjalos en blanco si no cobra comisión. Para bancos en bolívares, los topes del BCV (0,30 % con mínimo de Bs 14) son lo máximo que puede cobrar el banco: el tuyo puede cobrar menos."}
               </Txt>
             </>
           ) : (
@@ -466,20 +475,20 @@ export default function EntityFormScreen({ navigation, route }) {
       <View style={{ gap: 8 }}>
         <Txt style={{ fontSize: 14, fontWeight: "700" }}>Datos de pago</Txt>
         <ChipRow>
-          {PTS.map((k) => (
+          {methods.order.map((k) => (
             <Chip
               key={k}
-              label={PT[k].label}
+              label={methods.defs[k].label}
               active={pt === k}
               onPress={() => setPt(k)}
             />
           ))}
         </ChipRow>
       </View>
-      {PT[pt].f.map((label, i) => (
+      {methods.defs[pt].f.map((label, i) => (
         <Field
           key={pt + i}
-          {...chain(3 + i, { last: i === PT[pt].f.length - 1 })}
+          {...chain(3 + i, { last: i === methods.defs[pt].f.length - 1 })}
           label={label}
           value={vals[i] || ""}
           onChangeText={(v) =>

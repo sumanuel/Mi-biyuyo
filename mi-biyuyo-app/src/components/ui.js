@@ -22,6 +22,7 @@ import { useTheme } from "../contexts/ThemeContext";
 import { useData } from "../contexts/DataContext";
 import { fontFor } from "../theme/font";
 import { Icon, UI } from "./icons";
+import { ccyPrefix, getActiveProfile } from "../utils/money";
 import {
   focusedInput,
   scrollIntoView,
@@ -570,8 +571,33 @@ export function Segmented({ items, height = 44, fontSize = 13, tint }) {
 }
 
 /** Selector de moneda de visualización (USD / VES BCV / USDT Binance). */
+/**
+ * Símbolo de la moneda junto a un campo de monto: antes del número ("$ 1.500") o, en países como
+ * España o Portugal, después ("1.500 €"), igual que en el resto de la app. Se usa una vez con
+ * `after={false}` (antes del campo) y otra con `after` (después): solo se pinta la que corresponde.
+ */
+export function CcyMark({ ccy, after = false, text, size = 16, weight = "800" }) {
+  const { colors } = useTheme();
+  const p = getActiveProfile();
+  const isAfter = !!(p.single && p.symbolAfter);
+  if (isAfter !== after) return null;
+  return (
+    <Txt style={{ fontSize: size, fontWeight: weight, color: colors.textSecondary }}>
+      {text !== undefined ? text : ccyPrefix(ccy)}
+    </Txt>
+  );
+}
+
+/** Muestra su contenido solo en modo Venezuela (varias monedas y tasas). */
+export function OnlyMulti({ children }) {
+  const { model } = useData();
+  return model.fx.single ? null : <>{children}</>;
+}
+
 export function DispTabs({ height = 44 }) {
-  const { disp, setDisp } = useData();
+  const { disp, setDisp, model } = useData();
+  // Con una sola moneda no hay nada que alternar
+  if (model.fx.single) return null;
   const items = [
     ["usd", "USD"],
     ["bcv", "VES BCV"],
@@ -667,6 +693,8 @@ export function Field({ label, hint, style, inputStyle, error, ...input }) {
 /** Opciones de moneda: tarjetas con etiqueta y tasa. */
 export function CcyOptions({ options, tint }) {
   const { colors } = useTheme();
+  const { model } = useData();
+  if (model.fx.single) return null;
   return (
     <View style={{ flexDirection: "row", gap: 8 }}>
       {options.map((o) => (
@@ -708,9 +736,10 @@ export function ConvRows({
   onToggle,
 }) {
   const { colors } = useTheme();
+  const { model, convOpen, setConvOpen } = useData();
+  if (model.fx.single) return null;
   // Todas las equivalencias comparten una sola preferencia (abiertas por defecto; se recuerda
   // lo que elija el usuario, incluso al cerrar y volver a abrir la app)
-  const { convOpen, setConvOpen } = useData();
   const open = !collapsible ? true : openProp !== undefined ? openProp : convOpen;
   const toggle = () => (onToggle ? onToggle(!open) : setConvOpen(!open));
   return (

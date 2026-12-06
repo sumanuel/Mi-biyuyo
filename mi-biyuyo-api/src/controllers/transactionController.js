@@ -1,20 +1,19 @@
 const pool = require("../config/database");
 const { spawnNextRecurrence } = require("../utils/recurrence");
-const { convertToAll, toUsd, factorOf } = require("../utils/currencyConverter");
+const {
+  convertToAll,
+  toUsd,
+  toUsdFor,
+  convertFor,
+  factorOf,
+} = require("../utils/currencyConverter");
+const { getUserCtx } = require("../utils/userContext");
 const { cleanQuantity } = require("../utils/quantity");
 const { cleanFee, insertFee, fail: feeFail } = require("../utils/bankFees");
 const { getPlanState, need, needOpenEntity } = require("../utils/subscription");
 
 // Tipos de categoría que son deudas (por cobrar = loan_given, por pagar = debt)
 const DEBT_TYPES = ["loan_given", "debt"];
-
-async function getUserRates(userId) {
-  const { rows } = await pool.query(
-    `SELECT usd_to_ves, binance_to_ves FROM exchange_rates WHERE user_id = $1`,
-    [userId],
-  );
-  return rows[0] || { usd_to_ves: 0, binance_to_ves: 0 };
-}
 
 exports.list = async (req, res, next) => {
   try {
@@ -127,7 +126,7 @@ async function getEntity(userId, entityId) {
   return rows[0];
 }
 
-async function replaceItems(client, transactionId, items, currency, rates) {
+async function replaceItems(client, transactionId, items, currency, ctx) {
   await client.query(
     `DELETE FROM transaction_items WHERE transaction_id = $1`,
     [transactionId],
@@ -141,7 +140,7 @@ async function replaceItems(client, transactionId, items, currency, rates) {
       [
         transactionId,
         name,
-        amt > 0 ? toUsd(amt, currency, rates) : null,
+        amt > 0 ? toUsdFor(amt, currency, ctx) : null,
         cleanQuantity(it.quantity),
       ],
     );
@@ -190,8 +189,8 @@ exports.create = async (req, res, next) => {
         .status(422)
         .json({ error: "amount y currency son requeridos" });
 
-    const rates = await getUserRates(req.user.id);
-    const converted = convertToAll(amount, currency, rates);
+    const ctx = await getUserCtx(req.user.id);
+    const converted = convertFor(amount, currency, ctx);
     await assertEntity(req.user.id, entity_id);
 
     // ¿La categoría es de por cobrar / por pagar? ¿Es una categoría propia?
@@ -220,7 +219,7 @@ exports.create = async (req, res, next) => {
     const inst = cleanInstallments(installments, installment_days, isDebtCat);
 
     // Comisión bancaria (gastos y préstamos por cobrar con dinero que sale): sale de la misma entidad. Premium.
-    const fee = cleanFee(req.body.fee);
+    const fee = cleanFee(req.body.fee, ctx.mode);
     let feeEntity = null;
     if (fee) {
       if (!(isExpenseCat || (isLoanCat && cash !== false)))
@@ -274,7 +273,7 @@ exports.create = async (req, res, next) => {
       ],
     );
     if (down) {
-      const dc = convertToAll(down, currency, rates);
+      const dc = convertFor(down, currency, ctx);
       await client.query(
         `INSERT INTO transaction_payments
            (transaction_id, amount, currency, amount_usd, amount_ves, amount_binance, date, notes, entity_id, rate)
@@ -289,7 +288,7 @@ exports.create = async (req, res, next) => {
           date || new Date().toISOString().slice(0, 10),
           "Inicial",
           down_entity_id,
-          factorOf(currency, rates),
+          ctx.mode === "single" ? 1 : factorOf(currency, ctx.rates),
         ],
       );
     }
@@ -300,9 +299,9 @@ exports.create = async (req, res, next) => {
         transactionId: rows[0].id,
         fee,
         date: date || new Date().toISOString().slice(0, 10),
-        rates,
+        rates: ctx.rates,
       });
-    await replaceItems(client, rows[0].id, items, currency, rates);
+    await replaceItems(client, rows[0].id, items, currency, ctx);
     await client.query("COMMIT");
     res.status(201).json(rows[0]);
   } catch (err) {
@@ -407,8 +406,12 @@ exports.update = async (req, res, next) => {
         .json({ error: "El monto no puede ser menor a lo ya abonado" });
 
     // Conversión con las tasas originales del movimiento
-    const current = await getUserRates(req.user.id);
-    const rates = originalRates(cur, current);
+    const ctx0 = await getUserCtx(req.user.id);
+    // Multi: conserva las tasas del día en que se registró. Single: no hay tasas.
+    const ctx =
+      ctx0.mode === "single"
+        ? ctx0
+        : { mode: "multi", rates: originalRates(cur, ctx0.rates) };
     // Monto sin cambios (la columna guarda 2 decimales): se conservan los valores exactos ya guardados
     const same =
       currency === cur.currency &&
@@ -419,7 +422,7 @@ exports.update = async (req, res, next) => {
           amount_ves: cur.amount_ves,
           amount_binance: cur.amount_binance,
         }
-      : convertToAll(amount, currency, rates);
+      : convertFor(amount, currency, ctx);
 
     const entityId = has("entity_id")
       ? await assertEntity(req.user.id, b.entity_id)
@@ -478,13 +481,13 @@ exports.update = async (req, res, next) => {
       cur.category_type === "expense" ||
       (cur.category_type === "loan_given" && (has("cash") ? b.cash !== false : cur.cash !== false));
     if (cur.category_type === "loan_given" && !feeOk) {
-      if (has("fee") && cleanFee(b.fee))
+      if (has("fee") && cleanFee(b.fee, ctx.mode))
         throw feeFail(422, "La comisión solo aplica cuando el dinero sale de una entidad");
       await client.query(`DELETE FROM bank_fees WHERE transaction_id = $1`, [id]);
     }
     if (feeOk) {
       if (has("fee")) {
-        const fee = cleanFee(b.fee);
+        const fee = cleanFee(b.fee, ctx.mode);
         await client.query(`DELETE FROM bank_fees WHERE transaction_id = $1`, [id]);
         if (fee) {
           if (!entityId) throw feeFail(422, "Elige la entidad para registrar la comisión");
@@ -495,7 +498,7 @@ exports.update = async (req, res, next) => {
             transactionId: id,
             fee,
             date: rows[0].date,
-            rates,
+            rates: ctx.rates,
           });
         }
       } else if (String(entityId) !== String(cur.entity_id)) {
@@ -504,7 +507,7 @@ exports.update = async (req, res, next) => {
         await client.query(`UPDATE bank_fees SET date = $2 WHERE transaction_id = $1`, [id, rows[0].date]);
       }
     }
-    if (has("items")) await replaceItems(client, id, b.items, currency, rates);
+    if (has("items")) await replaceItems(client, id, b.items, currency, ctx);
     // Si al editar la deuda quedó saldada y es recurrente, se crea la del mes siguiente
     const next =
       isDebt && status === "paid" && cur.status !== "paid"

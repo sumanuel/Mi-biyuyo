@@ -16,7 +16,7 @@ import {
 import DateField from "../../components/DateField";
 import {
   ENT_CCY,
-  ENT_CCY_LABEL,
+  entCcyLabel,
   dlabel,
   fmtIn,
   parseNum,
@@ -39,7 +39,7 @@ export default function AdjustBalanceScreen({ navigation, route }) {
   const adj = model.adjustmentById[route.params?.adjId] || null;
   const e = model.entById[adj ? adj.ent : route.params?.entId];
 
-  const dec = e && e.ccy === "usdt" ? 3 : 2;
+  const dec = e && e.ccy === "usdt" ? 3 : undefined;
   const cur = e ? model.entNative(e) : 0;
   const key = e ? ENT_CCY[e.ccy] : "usd"; // moneda de la entidad en el formato de fx
   const [real, setReal] = useState(e ? fmtIn(Math.max(0, cur), dec) : "");
@@ -56,7 +56,7 @@ export default function AdjustBalanceScreen({ navigation, route }) {
     );
   }
 
-  const prefix = ENT_CCY_LABEL[e.ccy];
+  const prefix = entCcyLabel(e.ccy);
   const signed = (n) => (n >= 0 ? "+" : "-") + fx.money(key, Math.abs(n));
 
   /* ---------- ver / deshacer un ajuste existente ---------- */
@@ -190,7 +190,7 @@ export default function AdjustBalanceScreen({ navigation, route }) {
             value={real}
             onChangeText={setReal}
             keyboardType="decimal-pad"
-            placeholder="0,00"
+            placeholder={fmtIn(0)}
             accessibilityLabel="Saldo real"
             {...chain(0)}
             style={{

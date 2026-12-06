@@ -1,5 +1,6 @@
 const pool = require("../config/database");
 const { toUsd } = require("../utils/currencyConverter");
+const { getUserCtx } = require("../utils/userContext");
 const { insertAdjustment } = require("./adjustmentController");
 const { requireFeature, requireNewEntity } = require("../utils/subscription");
 const { cleanRules } = require("../utils/bankFees");
@@ -11,7 +12,7 @@ const cols = `id, name, kind, currency, initial_usd::float AS initial_usd, initi
               payment_type, payment_data, alert_usd::float AS alert_usd, fee_rules,
               include_in_balance, created_at, archived_at`;
 
-function clean(body) {
+function clean(body, mode) {
   const name = String(body.name || "").trim();
   if (!name) {
     const err = new Error("El nombre es requerido");
@@ -19,7 +20,13 @@ function clean(body) {
     throw err;
   }
   const kind = KINDS.includes(body.kind) ? body.kind : "otro";
-  const currency = ["usd", "usdt"].includes(body.currency) ? body.currency : "ves";
+  // En modo single la única moneda es la base (alias "usd"); en multi: usd, usdt o ves
+  const currency =
+    mode === "single"
+      ? "usd"
+      : ["usd", "usdt"].includes(body.currency)
+        ? body.currency
+        : "ves";
   const paymentType = PTYPES.includes(body.payment_type)
     ? body.payment_type
     : "none";
@@ -34,7 +41,7 @@ function clean(body) {
     paymentType,
     paymentData,
     alertUsd: alert > 0 ? alert : null,
-    feeRules: cleanRules(body.fee_rules),
+    feeRules: cleanRules(body.fee_rules, mode),
     include: body.include_in_balance !== false,
     // Saldo inicial en la moneda de la entidad (USD, VES o USDT)
     initialAmount: Math.max(
@@ -85,18 +92,15 @@ exports.list = async (req, res, next) => {
 exports.create = async (req, res, next) => {
   try {
     await requireNewEntity(req.user.id); // Gratis: una sola entidad activa
-    const d = clean(req.body);
+    const ctx = await getUserCtx(req.user.id);
+    const d = clean(req.body, ctx.mode);
     if (d.feeRules) await requireFeature(req.user.id, "fees");
     let initialUsd = d.initialAmount;
     if (d.currency !== "usd" && d.initialAmount > 0) {
-      const { rows: r } = await pool.query(
-        `SELECT usd_to_ves, binance_to_ves FROM exchange_rates WHERE user_id = $1`,
-        [req.user.id],
-      );
       initialUsd = toUsd(
         d.initialAmount,
         d.currency === "usdt" ? "BINANCE" : "VES",
-        r[0] || {},
+        ctx.rates,
       );
     }
     const { rows } = await pool.query(
@@ -132,7 +136,8 @@ const USED_SQL = `SELECT (SELECT COUNT(*) FROM transactions WHERE entity_id = $1
 // el saldo se corrige con un ajuste (así el historial no cambia hacia atrás).
 exports.update = async (req, res, next) => {
   try {
-    const d = clean(req.body);
+    const ctx = await getUserCtx(req.user.id);
+    const d = clean(req.body, ctx.mode);
     const { rows: cur } = await pool.query(
       `SELECT initial_amount::float AS initial_amount, fee_rules FROM entities WHERE id = $1 AND user_id = $2`,
       [req.params.id, req.user.id],
@@ -161,14 +166,10 @@ exports.update = async (req, res, next) => {
       if (!hasMoves) {
         let usd = d.initialAmount;
         if (d.currency !== "usd" && d.initialAmount > 0) {
-          const { rows: r } = await pool.query(
-            `SELECT usd_to_ves, binance_to_ves FROM exchange_rates WHERE user_id = $1`,
-            [req.user.id],
-          );
           usd = toUsd(
             d.initialAmount,
             d.currency === "usdt" ? "BINANCE" : "VES",
-            r[0] || {},
+            ctx.rates,
           );
         }
         initial = { usd, amount: d.initialAmount };

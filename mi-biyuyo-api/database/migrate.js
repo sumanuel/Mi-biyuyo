@@ -436,6 +436,17 @@ async function migrate() {
       await client.query(`UPDATE ${tbl} SET quantity = 1 WHERE quantity IS NULL`);
     }
 
+    // ── v10: país y modo del usuario (los existentes quedan como Venezuela / multi) ──
+    await client.query(
+      `ALTER TABLE users ADD COLUMN IF NOT EXISTS country VARCHAR(2) NOT NULL DEFAULT 'VE'`,
+    );
+    await client.query(
+      `ALTER TABLE users ADD COLUMN IF NOT EXISTS mode VARCHAR(10) NOT NULL DEFAULT 'multi'`,
+    );
+    await client.query(
+      `ALTER TABLE users ADD COLUMN IF NOT EXISTS base_currency VARCHAR(3) NOT NULL DEFAULT 'USD'`,
+    );
+
     // ── ajustes de saldo: corrigen el saldo de una entidad sin contar como ingreso ni gasto ──
     // Los montos van con signo (+ suma, - resta); `amount` está en la moneda de la entidad
     await client.query(`
@@ -599,6 +610,7 @@ async function migrate() {
     );
     await client.query(
       `CREATE INDEX IF NOT EXISTS idx_announcements_window ON announcements (active, starts_at DESC)`,
+
     );
 
     await client.query("COMMIT");

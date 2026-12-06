@@ -70,7 +70,8 @@ export default function ArchiveEntityScreen({ navigation, route }) {
 
       <Card style={{ gap: 4 }}>
         <Txt style={{ fontSize: 13, color: colors.textSecondary }}>
-          {e.name} · {ENT_CCY_LABEL[e.ccy]}
+          {e.name}
+          {fx.single ? "" : " · " + ENT_CCY_LABEL[e.ccy]}
         </Txt>
         <Txt style={{ fontSize: 24, fontWeight: "800", letterSpacing: -0.4 }}>
           {fx.money(key, cur)}
