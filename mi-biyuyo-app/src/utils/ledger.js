@@ -1013,6 +1013,33 @@ export function pillOf(n, over) {
  * Cada ítem lleva sus compras (`buys`) con fecha, monto en la moneda `disp` y cantidad, y la cantidad
  * total (`qty`) de todas ellas.
  */
+/**
+ * Categorías de gastos o ingresos de un conjunto de movimientos, de la que más suma a la que menos.
+ * Cada fila: nombre, icono, monto ya formateado (`money`), porcentaje del total y ancho de la barra.
+ * Lo usan Estadísticas (las primeras) y la pantalla con todas las categorías.
+ */
+export function categoryRows(flow, type, disp, money) {
+  const g = {};
+  flow
+    .filter((m) => m.type === type)
+    .forEach((m) => {
+      const key = m.cat.id ?? "x";
+      g[key] = g[key] || { cat: m.cat, usd: 0 };
+      g[key].usd += m.val[disp];
+    });
+  const arr = Object.values(g).sort((a, b) => b.usd - a.usd);
+  const total = arr.reduce((a, r) => a + r.usd, 0) || 1;
+  const mx = arr.length ? arr[0].usd : 1;
+  return arr.map((r) => ({
+    key: r.cat.id ?? "x",
+    name: r.cat.name,
+    icon: r.cat.icon,
+    val: money(r.usd),
+    pct: Math.round((r.usd / total) * 100) + "%",
+    w: Math.max(4, Math.round((r.usd / mx) * 100)),
+  }));
+}
+
 export function itemAgg(list, disp) {
   const agg = {};
   list

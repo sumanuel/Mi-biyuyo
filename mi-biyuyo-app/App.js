@@ -48,6 +48,7 @@ import EntityFormScreen from "./src/screens/main/EntityFormScreen";
 import ItemsScreen from "./src/screens/main/ItemsScreen";
 import ItemDatesScreen from "./src/screens/main/ItemDatesScreen";
 import CategoryMovesScreen from "./src/screens/main/CategoryMovesScreen";
+import CategoryRankingScreen from "./src/screens/main/CategoryRankingScreen";
 import PlannedScreen from "./src/screens/main/PlannedScreen";
 import PendingReceiptsScreen from "./src/screens/main/PendingReceiptsScreen";
 import PlannedFormScreen from "./src/screens/main/PlannedFormScreen";
@@ -311,6 +312,10 @@ function AppNavigator() {
                       <Stack.Screen
                         name="CategoryMoves"
                         component={CategoryMovesScreen}
+                      />
+                      <Stack.Screen
+                        name="CategoryRanking"
+                        component={CategoryRankingScreen}
                       />
                       <Stack.Screen name="Planned" component={PlannedScreen} />
                       <Stack.Screen
