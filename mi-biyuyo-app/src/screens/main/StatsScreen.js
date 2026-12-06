@@ -30,7 +30,7 @@ import {
 } from "../../utils/money";
 import PeriodBar from "../../components/PeriodBar";
 import { usePeriod } from "../../contexts/PeriodContext";
-import { itemAgg } from "../../utils/ledger";
+import { categoryRows, itemAgg } from "../../utils/ledger";
 import { qtyText } from "../../utils/text";
 import { go } from "../../navigation/helpers";
 
@@ -105,29 +105,12 @@ export default function StatsScreen({ navigation }) {
       : "Toca una barra para ver los montos de ese tramo.";
 
   /* ---- rankings ---- */
-  const rank = (t, top) => {
-    const g = {};
-    flow
-      .filter((m) => m.type === t)
-      .forEach((m) => {
-        const key = m.cat.id ?? "x";
-        g[key] = g[key] || { cat: m.cat, usd: 0 };
-        g[key].usd += m.val[disp];
-      });
-    const arr = Object.values(g).sort((a, b) => b.usd - a.usd);
-    const total = arr.reduce((a, r) => a + r.usd, 0) || 1;
-    const mx = arr.length ? arr[0].usd : 1;
-    return arr.slice(0, top).map((r) => ({
-      key: r.cat.id ?? "x",
-      name: r.cat.name,
-      icon: r.cat.icon,
-      val: dd(r.usd),
-      pct: Math.round((r.usd / total) * 100) + "%",
-      w: Math.max(4, Math.round((r.usd / mx) * 100)),
-    }));
-  };
-  const topExp = rank("gasto", 5);
-  const topInc = rank("ingreso", 3);
+  const EXP_TOP = 5;
+  const INC_TOP = 3;
+  const allExp = categoryRows(flow, "gasto", disp, dd);
+  const allInc = categoryRows(flow, "ingreso", disp, dd);
+  const topExp = allExp.slice(0, EXP_TOP);
+  const topInc = allInc.slice(0, INC_TOP);
   const insight = topExp.length
     ? `${topExp[0].name} es tu mayor gasto: ${topExp[0].pct} del total del período.`
     : "Aún no hay gastos en este período.";
@@ -538,6 +521,15 @@ export default function StatsScreen({ navigation }) {
           {topExp.length ? " Toca una categoría para ver sus movimientos." : ""}
         </Txt>
         {bars(topExp, colors.gasto, colors.chartExpense, true, "gasto")}
+        {allExp.length > EXP_TOP ? (
+          <Button
+            label="Ver todas"
+            outline
+            height={44}
+            style={{ borderRadius: 14 }}
+            onPress={() => go(navigation, "CategoryRanking", { type: "gasto" })}
+          />
+        ) : null}
       </Card>
       ) : null}
 
@@ -550,6 +542,17 @@ export default function StatsScreen({ navigation }) {
           </Txt>
         ) : null}
         {bars(topInc, colors.ingreso, colors.chartIncome, true, "ingreso")}
+        {allInc.length > INC_TOP ? (
+          <Button
+            label="Ver todas"
+            outline
+            height={44}
+            style={{ borderRadius: 14 }}
+            onPress={() =>
+              go(navigation, "CategoryRanking", { type: "ingreso" })
+            }
+          />
+        ) : null}
       </Card>
       ) : null}
 
