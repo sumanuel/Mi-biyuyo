@@ -22,20 +22,24 @@ import {
   Field,
   Icon,
   Empty,
+  OnlyMulti,
+  CcyMark,
 } from "../../components/ui";
 import { META, dayRateTxt, isDebtType } from "../../utils/ledger";
 import {
   CCY_KEYS,
   CCY_LABEL,
-  CCY_PREFIX,
   CCY_TO_API,
-  fmtIn,
   grp,
   nTxt,
   parseNum,
   todayStr,
   addDays,
   fullDate,
+  ccyPrefix,
+  fmtIn,
+  fmtEdit,
+  defaultCcy,
 } from "../../utils/money";
 import { qtyText } from "../../utils/text";
 import { takePhoto, pickFile } from "../../utils/receipt";
@@ -98,8 +102,7 @@ export default function MovementFormScreen({ navigation, route }) {
       : fx.fromUsd(k, usd);
   const readyF = (k) => (editing ? origF(k) > 0 || fx.ready(k) : fx.ready(k));
   // Sin perder decimales (USDT guarda hasta 4): guardar sin cambios no altera el monto
-  const nat = (n) =>
-    n > 0 ? String(Math.round(n * 10000) / 10000).replace(".", ",") : "";
+  const nat = (n) => (n > 0 ? fmtEdit(n, 4) : "");
   // Costo unitario de un ítem a partir del monto de su línea; el USD se guarda con 4 decimales,
   // así que se quita el ruido (50,0015 -> 50) cuando el valor está a menos de 0,1 % de 2 decimales
   const costNat = (line, qty) => {
@@ -134,13 +137,13 @@ export default function MovementFormScreen({ navigation, route }) {
         }))
       : [];
   const [ccy, setCcy] = useState(
-    editing ? editing.ccy : plan ? plan.ccy : "bcv",
+    editing ? editing.ccy : plan ? plan.ccy : defaultCcy(fx),
   );
   const [amount, setAmount] = useState(
     editing
       ? nat(editing.amount)
       : plan && plan.est > 0
-        ? fmtIn(plan.est, plan.ccy === "bin" ? 3 : 2)
+        ? fmtIn(plan.est, plan.ccy === "bin" ? 3 : undefined)
         : "",
   );
   const [desc, setDesc] = useState(
@@ -499,64 +502,58 @@ export default function MovementFormScreen({ navigation, route }) {
         </ChipRow>
       ) : null}
 
-      <View style={{ gap: 8 }}>
-        <Txt style={{ fontSize: 14, fontWeight: "700" }}>
-          Moneda del registro
+      <OnlyMulti>
+        <View style={{ gap: 8 }}>
+          <Txt style={{ fontSize: 14, fontWeight: "700" }}>
+            Moneda del registro
+          </Txt>
+          <CcyOptions
+            tint={tint}
+            options={CCY_KEYS.map((k) => ({
+              label: CCY_LABEL[k],
+              sub:
+                editing && origF(k) > 0
+                  ? dayRateTxt(editing.val, k) || fx.rateShort(k)
+                  : fx.rateShort(k),
+              active: k === ccy,
+              onPress: () => {
+                if (!lockCcy) setCcy(k);
+              },
+            }))}
+          />
+          {lockCcy ? (
+            <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
+              Esta deuda ya tiene abonos: no se puede cambiar su moneda.
+            </Txt>
+          ) : null}
+          {editing ? (
+            <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
+              Se conservan las tasas del {fullDate(editing.date)}, día en que se
+              registró.
+            </Txt>
+          ) : null}
+          {rateMissing ? (
+            <Txt style={{ fontSize: 12, color: colors.danger.fg }}>
+              Configura la tasa de esta moneda en Ajustes para poder registrar.
+            </Txt>
+          ) : null}
+        </View>
+      </OnlyMulti>
+      {belowPaid ? (
+        <Txt style={{ fontSize: 12, color: colors.danger.fg }}>
+          El monto no puede ser menor a lo ya abonado ({fx.money(ccy, paidNat)}
+          ).
         </Txt>
-        <CcyOptions
-          tint={tint}
-          options={CCY_KEYS.map((k) => ({
-            label: CCY_LABEL[k],
-            sub:
-              editing && origF(k) > 0
-                ? dayRateTxt(editing.val, k) || fx.rateShort(k)
-                : fx.rateShort(k),
-            active: k === ccy,
-            onPress: () => {
-              if (!lockCcy) setCcy(k);
-            },
-          }))}
-        />
-        {lockCcy ? (
-          <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
-            Esta deuda ya tiene abonos: no se puede cambiar su moneda.
-          </Txt>
-        ) : null}
-        {belowPaid ? (
-          <Txt style={{ fontSize: 12, color: colors.danger.fg }}>
-            El monto no puede ser menor a lo ya abonado (
-            {fx.money(ccy, paidNat)}).
-          </Txt>
-        ) : null}
-        {editing ? (
-          <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
-            Se conservan las tasas del {fullDate(editing.date)}, día en que se
-            registró.
-          </Txt>
-        ) : null}
-        {rateMissing ? (
-          <Txt style={{ fontSize: 12, color: colors.danger.fg }}>
-            Configura la tasa de esta moneda en Ajustes para poder registrar.
-          </Txt>
-        ) : null}
-      </View>
+      ) : null}
 
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-          <Txt
-            style={{
-              fontSize: 16,
-              fontWeight: "800",
-              color: colors.textSecondary,
-            }}
-          >
-            {CCY_PREFIX[ccy]}
-          </Txt>
+          <CcyMark ccy={ccy} />
           <Input
             value={amount}
             onChangeText={setAmount}
             keyboardType="decimal-pad"
-            placeholder="0,00"
+            placeholder={fmtIn(0)}
             accessibilityLabel="Monto"
             {...chain(0)}
             style={{
@@ -569,8 +566,11 @@ export default function MovementFormScreen({ navigation, route }) {
               padding: 0,
             }}
           />
+          <CcyMark ccy={ccy} after />
         </View>
-        <View style={{ height: 1, backgroundColor: colors.divider }} />
+        <OnlyMulti>
+          <View style={{ height: 1, backgroundColor: colors.divider }} />
+        </OnlyMulti>
         <ConvRows
           title="EQUIVALENCIAS"
           rows={convRows}
@@ -789,7 +789,7 @@ export default function MovementFormScreen({ navigation, route }) {
                               )
                             }
                             keyboardType="decimal-pad"
-                            placeholder="0,00"
+                            placeholder={fmtIn(0)}
                             accessibilityLabel={`Costo unitario de ${it.name}`}
                             {...chain(11 + idx * 2, {
                               last: idx === items.length - 1,
@@ -1103,7 +1103,7 @@ export default function MovementFormScreen({ navigation, route }) {
                 value={down}
                 onChangeText={setDown}
                 keyboardType="decimal-pad"
-                placeholder="0,00"
+                placeholder={fmtIn(0)}
                 accessibilityLabel="Inicial de la compra"
                 style={{
                   minHeight: 44,

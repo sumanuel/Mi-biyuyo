@@ -4,7 +4,7 @@
 >
 > **Es un borrador pensado para un servicio pequeño con pagos manuales.** Antes de empezar a cobrar, revísalo (idealmente con un asesor legal) y confirma lo que son decisiones tuyas: la ventana de reembolso (7 días), los casos en que se reembolsa, el correo de contacto y si quieres ofrecer eliminar la cuenta a petición.
 
-Actualizado en noviembre de 2026.
+Actualizado en diciembre de 2026.
 
 ## 1. Qué es Mi Biyuyo
 
@@ -20,7 +20,7 @@ Solo tú ves tus movimientos, entidades y estadísticas. No vendemos ni comparti
 
 ## 3. Planes Gratis y Premium
 
-Mi Biyuyo tiene un plan Gratis y un plan Premium. El plan Gratis incluye 1 entidad, el registro de ingresos y gastos y las estadísticas básicas (Balance del período, Ahorro / Brecha Binance y Distribución del saldo), con el historial de los últimos 30 días y del mes en curso.
+Mi Biyuyo tiene un plan Gratis y un plan Premium. El plan Gratis incluye 1 entidad, el registro de ingresos y gastos y las estadísticas básicas (Ingresos menos gastos, Mi saldo hoy, Ahorro y Distribución del saldo; en Venezuela, además, la Brecha Binance), con el historial de los últimos 30 días y del mes en curso.
 
 Premium agrega más de una entidad y transferencias, por cobrar y por pagar, gastos planificados, categorías propias, detalle de la compra con recibos, estadísticas completas, consultar cualquier mes o rango de fechas y exportar a Excel. Los movimientos más antiguos se siguen guardando y sumando a tus saldos; para consultarlos necesitas Premium.
 
@@ -28,7 +28,7 @@ Al crear tu cuenta recibes un período de prueba con todas las funciones Premium
 
 ## 4. Cómo se paga
 
-El pago es manual: eliges un plan y un método (Pago móvil, Zinli o PayPal), haces el pago con los datos que te mostramos en la app y nos informas la referencia con «Ya pagué». No hay cobros automáticos ni renovación automática: tú decides cuándo renovar.
+El pago es manual: eliges un plan y un método (en Venezuela Pago móvil, Zinli, PayPal o Binance Pay; en los demás países Binance Pay o PayPal), haces el pago con los datos que te mostramos en la app y nos informas la referencia con «Ya pagué». No hay cobros automáticos ni renovación automática: tú decides cuándo renovar.
 
 Los precios están en dólares (USD). Si pagas por Pago móvil, el monto en bolívares se calcula con la tasa BCV oficial del momento y se te muestra exacto antes de pagar.
 

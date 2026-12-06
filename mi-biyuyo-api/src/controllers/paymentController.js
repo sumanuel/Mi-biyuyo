@@ -1,16 +1,9 @@
 const pool = require("../config/database");
 const { spawnNextRecurrence } = require("../utils/recurrence");
-const { convertToAll, factorOf } = require("../utils/currencyConverter");
+const { convertFor, factorOf } = require("../utils/currencyConverter");
+const { getUserCtx } = require("../utils/userContext");
 const { requireFeature } = require("../utils/subscription");
 const { cleanFee, insertFee, fail } = require("../utils/bankFees");
-
-async function getUserRates(userId) {
-  const { rows } = await pool.query(
-    `SELECT usd_to_ves, binance_to_ves FROM exchange_rates WHERE user_id = $1`,
-    [userId],
-  );
-  return rows[0] || { usd_to_ves: 0, binance_to_ves: 0 };
-}
 
 exports.list = async (req, res, next) => {
   try {
@@ -68,8 +61,9 @@ exports.create = async (req, res, next) => {
         return res.status(404).json({ error: "Entidad no encontrada" });
     }
 
+    const ctx = await getUserCtx(req.user.id);
     // Comisión bancaria (solo pagos de por pagar): sale de la entidad del pago. Premium.
-    const fee = cleanFee(req.body.fee);
+    const fee = cleanFee(req.body.fee, ctx.mode);
     let feeEntity = null;
     if (fee) {
       if (txRows[0].category_type !== "debt")
@@ -83,8 +77,8 @@ exports.create = async (req, res, next) => {
       feeEntity = en[0];
     }
 
-    const rates = await getUserRates(req.user.id);
-    const converted = convertToAll(amount, currency, rates);
+    const rates = ctx.rates;
+    const converted = convertFor(amount, currency, ctx);
     const col = { USD: "amount_usd", VES: "amount_ves", BINANCE: "amount_binance" }[
       txRows[0].currency
     ];
@@ -110,7 +104,7 @@ exports.create = async (req, res, next) => {
         date || new Date().toISOString().slice(0, 10),
         notes || null,
         entity_id || null,
-        factorOf(currency, rates),
+        ctx.mode === "single" ? 1 : factorOf(currency, ctx.rates),
       ],
     );
 

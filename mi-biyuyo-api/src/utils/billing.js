@@ -5,6 +5,8 @@ const { sendMail, mailConfigured } = require("./mailer");
 /** Moneda en que se paga cada método (los demás se pagan en USD). */
 const METHOD_CCY = { pago_movil: "VES" };
 const ccyOfMethod = (method) => METHOD_CCY[method] || "USD";
+// Fuera de Venezuela (modo de una moneda) se cobra por Binance Pay o PayPal, en USD
+const SINGLE_MODE_METHODS = ["binance_pay", "paypal"];
 
 const esc = (v) =>
   String(v ?? "").replace(/[&<>"']/g, (c) =>
@@ -188,6 +190,7 @@ async function runExpiryNotices({ sendFn = sendMail, configured = mailConfigured
 
 module.exports = {
   ccyOfMethod,
+  SINGLE_MODE_METHODS,
   extendPremium,
   makeCode,
   normalizeCode,

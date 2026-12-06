@@ -13,6 +13,8 @@ import {
   ChipRow,
   Button,
   Icon,
+  OnlyMulti,
+  CcyMark,
 } from "../../components/ui";
 import DateField from "../../components/DateField";
 import { useFocusChain } from "../../hooks/useFocusChain";
@@ -21,15 +23,16 @@ import { qtyText } from "../../utils/text";
 import {
   CCY_KEYS,
   CCY_LABEL,
-  CCY_PREFIX,
   CCY_TO_API,
+  ccyPrefix,
   addDays,
   fmtIn,
   parseNum,
   todayStr,
+  defaultCcy,
 } from "../../utils/money";
 
-const fmt = (n, ccy) => (n > 0 ? fmtIn(n, ccy === "bin" ? 3 : 2) : "");
+const fmt = (n, ccy) => (n > 0 ? fmtIn(n, ccy === "bin" ? 3 : undefined) : "");
 
 /** Crear o editar un gasto planificado (lista reutilizable con ítems y montos opcionales). */
 export default function PlannedFormScreen({ navigation, route }) {
@@ -48,7 +51,7 @@ export default function PlannedFormScreen({ navigation, route }) {
   const [catId, setCatId] = useState(editing?.catId || cats[0]?.id || null);
   const [hasDate, setHasDate] = useState(!!editing?.date);
   const [date, setDate] = useState(editing?.date || addDays(todayStr(), 3));
-  const [ccy, setCcy] = useState(editing?.ccy || "bcv");
+  const [ccy, setCcy] = useState(editing?.ccy || defaultCcy(model.fx));
   const [amount, setAmount] = useState(
     editing ? fmt(editing.amount, editing.ccy) : "",
   );
@@ -185,20 +188,22 @@ export default function PlannedFormScreen({ navigation, route }) {
         </ChipRow>
       </View>
 
-      <View style={{ gap: 8 }}>
-        {label("Moneda de los montos")}
-        <ChipRow>
-          {CCY_KEYS.map((k) => (
-            <Chip
-              key={k}
-              label={CCY_LABEL[k]}
-              active={k === ccy}
-              color={t.strong}
-              onPress={() => setCcy(k)}
-            />
-          ))}
-        </ChipRow>
-      </View>
+      <OnlyMulti>
+        <View style={{ gap: 8 }}>
+          {label("Moneda de los montos")}
+          <ChipRow>
+            {CCY_KEYS.map((k) => (
+              <Chip
+                key={k}
+                label={CCY_LABEL[k]}
+                active={k === ccy}
+                color={t.strong}
+                onPress={() => setCcy(k)}
+              />
+            ))}
+          </ChipRow>
+        </View>
+      </OnlyMulti>
 
       <View style={{ gap: 8 }}>
         {label(
@@ -206,24 +211,17 @@ export default function PlannedFormScreen({ navigation, route }) {
           "Opcional. Si lo dejas vacío se usa la suma de los ítems con monto.",
         )}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Txt
-            style={{
-              fontSize: 15,
-              fontWeight: "700",
-              color: colors.textSecondary,
-            }}
-          >
-            {CCY_PREFIX[ccy]}
-          </Txt>
+          <CcyMark ccy={ccy} size={15} weight="700" />
           <Input
             value={amount}
             onChangeText={setAmount}
             keyboardType="decimal-pad"
-            placeholder="0,00"
+            placeholder={fmtIn(0)}
             accessibilityLabel="Monto estimado"
             {...chain(1)}
             style={{ ...field, flex: 1, minWidth: 0, textAlign: "right" }}
           />
+          <CcyMark ccy={ccy} size={15} weight="700" after />
         </View>
       </View>
 
@@ -332,7 +330,7 @@ export default function PlannedFormScreen({ navigation, route }) {
                     )
                   }
                   keyboardType="decimal-pad"
-                  placeholder="0,00"
+                  placeholder={fmtIn(0)}
                   accessibilityLabel={`Monto de ${it.name}`}
                   style={{
                     ...field,

@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { useTheme } from "../contexts/ThemeContext";
 import { Txt, Input, Chip, ChipRow, Label } from "./ui";
 import { usePlan } from "../hooks/usePlan";
-import { ENT_CCY, parseNum } from "../utils/money";
+import { ENT_CCY, fmtIn, parseNum } from "../utils/money";
 import { FEE_METHOD } from "../utils/ledger";
 
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -92,7 +92,7 @@ export default function BankFeeBlock({ fee, model, tint }) {
             value={fee.value}
             onChangeText={fee.setText}
             keyboardType="decimal-pad"
-            placeholder="0,00"
+            placeholder={fmtIn(0)}
             accessibilityLabel="Monto de la comisión"
             style={{
               minHeight: 44,

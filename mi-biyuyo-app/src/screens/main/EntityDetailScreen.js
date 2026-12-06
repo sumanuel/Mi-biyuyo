@@ -16,8 +16,15 @@ import {
   MovRow,
   Icon,
   Empty,
+  OnlyMulti,
 } from "../../components/ui";
-import { KIND_ICON, KIND_LABEL, PT, FEE_METHOD, ledgerOf } from "../../utils/ledger";
+import {
+  KIND_ICON,
+  KIND_LABEL,
+  payMethods,
+  FEE_METHOD,
+  ledgerOf,
+} from "../../utils/ledger";
 import {
   CCY_KEYS,
   CCY_LABEL,
@@ -60,7 +67,8 @@ export default function EntityDetailScreen({ navigation, route }) {
 
   const k = colors.kind[e.kind] || colors.kind.otro;
   const bal = model.entBal(e);
-  const pt = PT[e.pt] || PT.none;
+  const methods = payMethods();
+  const pt = methods.defs[e.pt] || methods.defs.none;
   // Comisiones pagadas desde esta entidad en el período elegido
   const fees = model.bankFees.filter(
     (f) => f.ent === e.id && f.date >= period.from && f.date <= period.to,
@@ -184,7 +192,8 @@ export default function EntityDetailScreen({ navigation, route }) {
               {e.name}
             </Txt>
             <Txt style={{ fontSize: 12, color: colors.textSecondary }}>
-              {(KIND_LABEL[e.kind] || "Otro") + " · " + ENT_CCY_LABEL[e.ccy]}
+              {(KIND_LABEL[e.kind] || "Otro") +
+                (fx.single ? "" : " · " + ENT_CCY_LABEL[e.ccy])}
             </Txt>
           </View>
         </View>
@@ -321,9 +330,11 @@ export default function EntityDetailScreen({ navigation, route }) {
 
       <DispTabs height={40} />
 
-      <Card pad={14}>
-        <ConvRows title="SALDO EN LAS 3 MONEDAS" rows={rows} collapsible />
-      </Card>
+      <OnlyMulti>
+        <Card pad={14}>
+          <ConvRows title="SALDO EN LAS 3 MONEDAS" rows={rows} collapsible />
+        </Card>
+      </OnlyMulti>
 
       <Card pad={14} style={{ gap: 10 }}>
         <TouchableOpacity
