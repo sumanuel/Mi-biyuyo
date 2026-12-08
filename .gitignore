@@ -3,3 +3,6 @@
 
 # Datos personales de cobro (no deben subirse al repositorio)
 docs/datos metodos de pago.txt
+
+# Material promocional (videos y capturas): se guarda fuera de Git
+promo-video/

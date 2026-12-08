@@ -981,7 +981,8 @@ export function alertsOf(model, dv, threshold) {
     sub: "Saldo " + dv(model.entBal(e)) + " · alerta en " + dv(e.alert),
     nav: { name: "EntityDetail", params: { id: e.id } },
   }));
-  if (model.ready && model.balance < threshold)
+  // Sin entidades (usuario nuevo) el saldo es 0 porque aún no hay nada cargado
+  if (model.ready && model.ents.length && model.balance < threshold)
     list.push({
       key: "total",
       title: "Tu saldo total está bajo",
