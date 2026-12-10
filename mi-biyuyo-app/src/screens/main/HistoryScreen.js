@@ -58,11 +58,10 @@ export default function HistoryScreen({ navigation, route }) {
     textHas([m.title, m.cat.name, m.person || ""].join(" "), q) ||
     m.items.some((i) => textHas(i.name, q) || itemKey(i.name).includes(qk));
   const sorted = model.moves.slice().sort(byRecent);
-  const fl = (
+  const byType = (
     filter === "all" ? sorted : sorted.filter((m) => m.type === filter)
-  )
-    .filter((m) => m.date >= from && m.date <= to)
-    .filter(matchQ);
+  ).filter(matchQ);
+  const fl = byType.filter((m) => m.date >= from && m.date <= to);
   // Historial: valores del día de cada movimiento, en la moneda elegida
   // Abonos de deudas a crédito que cuentan como ingreso/gasto en este filtro
   const extra = model
@@ -93,7 +92,9 @@ export default function HistoryScreen({ navigation, route }) {
     filter === "all" && !q.trim() && flInc <= 0.005 && flExp > 0.005;
   const all = feed(
     model,
-    fl,
+    // Sin filtrar por fecha: `feed` aplica el período a cada fila y a cada abono, así salen los
+    // abonos de deudas creadas antes del período
+    byType,
     filter === "all" && !q.trim(),
     dv,
     { from, to },
