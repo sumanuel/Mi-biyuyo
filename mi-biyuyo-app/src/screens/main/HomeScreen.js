@@ -88,9 +88,9 @@ export default function HomeScreen({ navigation }) {
   const pc = pillOf(cobr.length, overdue(cobr));
   const pp = pillOf(pag.length, overdue(pag));
   const alerts = alertsOf(model, dv, threshold);
-  const sorted = model.moves
-    .filter((m) => m.date >= range.from && m.date <= range.to)
-    .sort(byRecent);
+  // Todos los movimientos: `feed` ya filtra por período cada fila y cada abono. Si se filtraran
+  // aquí, los abonos de una deuda creada antes del período no aparecerían.
+  const sorted = model.moves.slice().sort(byRecent);
   const recent = feed(model, sorted, true, dv, range, saldoMode).slice(
     0,
     MAX_MOVEMENTS,
